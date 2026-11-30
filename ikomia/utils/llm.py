@@ -39,6 +39,18 @@ from ikomia.dataprocess.io.llm import (
 from ikomia.dataprocess.workflow import Workflow
 
 
+class LlmUnknownToolError(LookupError):
+    """
+    Raised (and reported to the LLM) when a function call targets a tool that is not registered in the toolkit.
+    """
+
+    def __init__(self, name: str, available: list[str]):
+        self.name = name
+        self.available = available
+        available_str = ", ".join(available) if available else "none"
+        super().__init__(f"Unknown tool '{name}'. Available tools: {available_str}.")
+
+
 class LlmToolkit:
     """
     Set of functions a LLM can use as tools.
@@ -456,6 +468,10 @@ class LlmToolkit:
         """
         Execute the tools for the pending function calls.
 
+        Every pending function call receives an output item, so that the context stays valid for the next LLM
+        request. If a call targets an unknown tool, its output is the formatted
+        :py:class:`LlmUnknownToolError` (listing the available tools) so that the LLM can recover.
+
         Args:
             context (LlmContextIO): The context to execute the tools in.
             format_output (Callable[[Any], list[LlmInputTextContent | LlmInputImageContent]] | None):
@@ -471,11 +487,13 @@ class LlmToolkit:
 
         pending_function_calls = context.get_pending_function_calls()
         for function_call in pending_function_calls:
-            function = self.functions.get(function_call.name)
-            if not function:
-                continue
-
             try:
+                function = self.functions.get(function_call.name)
+                if function is None:
+                    raise LlmUnknownToolError(
+                        function_call.name, sorted(self.functions)
+                    )
+
                 output = function(**json.loads(function_call.arguments))
                 context.add_item(
                     LlmFunctionCallOutput(

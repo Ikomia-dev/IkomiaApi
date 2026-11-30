@@ -1,0 +1,155 @@
+# Copyright (C) 2021 Ikomia SAS
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import argparse
+import json
+import logging
+
+from ikomia.dataprocess.io.llm import (
+    LlmContextIO,
+    LlmFunctionCall,
+    LlmFunctionCallOutput,
+    LlmInputTextContent,
+)
+from ikomia.utils.llm import LlmToolkit, LlmUnknownToolError
+
+logger = logging.getLogger(__name__)
+
+
+def _make_toolkit() -> LlmToolkit:
+    toolkit = LlmToolkit()
+
+    @toolkit.tool
+    def add(a: int, b: int) -> int:
+        """
+        Add two integers.
+
+        Args:
+            a: first operand
+            b: second operand
+        """
+        return a + b
+
+    return toolkit
+
+
+def _make_context(*calls: tuple[str, str, dict]) -> LlmContextIO:
+    context = LlmContextIO()
+    context.add_message("user", "Do something")
+    for call_id, name, arguments in calls:
+        context.add_item(
+            LlmFunctionCall(call_id=call_id, name=name, arguments=json.dumps(arguments))
+        )
+    return context
+
+
+def _get_outputs(context: LlmContextIO) -> dict[str, LlmFunctionCallOutput]:
+    return {
+        item.call_id: item
+        for item in context.get_items()
+        if isinstance(item, LlmFunctionCallOutput)
+    }
+
+
+def test_unknown_tool_gets_error_output():
+    logger.info("===== Test::unknown tool gets an error output =====")
+    toolkit = _make_toolkit()
+    context = _make_context(("call_1", "does_not_exist", {}))
+
+    toolkit.execute_tools(context)
+
+    # The call must be resolved, otherwise the agent loop never ends
+    # and the next LLM request is rejected (function_call without output).
+    assert context.get_pending_function_calls() == []
+
+    outputs = _get_outputs(context)
+    assert set(outputs) == {"call_1"}
+    content = outputs["call_1"].output
+    assert len(content) == 1
+    assert isinstance(content[0], LlmInputTextContent)
+    assert "Unknown tool 'does_not_exist'" in content[0].text
+    assert "add" in content[0].text  # available tools are listed for the LLM
+
+
+def test_unknown_tool_does_not_block_known_tools():
+    logger.info("===== Test::mixed known and unknown tool calls =====")
+    toolkit = _make_toolkit()
+    context = _make_context(
+        ("call_1", "add", {"a": 2, "b": 3}),
+        ("call_2", "does_not_exist", {"x": 1}),
+    )
+
+    toolkit.execute_tools(context)
+
+    assert context.get_pending_function_calls() == []
+    outputs = _get_outputs(context)
+    assert outputs["call_1"].output[0].text == "5"
+    assert "Unknown tool" in outputs["call_2"].output[0].text
+
+
+def test_unknown_tool_uses_custom_error_formatter():
+    logger.info("===== Test::custom error formatter receives LlmUnknownToolError =====")
+    toolkit = _make_toolkit()
+    context = _make_context(("call_1", "does_not_exist", {}))
+    received = []
+
+    def format_error(error: Exception) -> list[LlmInputTextContent]:
+        received.append(error)
+        return [LlmInputTextContent(text="custom error")]
+
+    toolkit.execute_tools(context, format_error=format_error)
+
+    assert len(received) == 1
+    assert isinstance(received[0], LlmUnknownToolError)
+    assert received[0].name == "does_not_exist"
+    assert received[0].available == ["add"]
+    assert _get_outputs(context)["call_1"].output[0].text == "custom error"
+
+
+def test_unknown_tool_with_empty_toolkit():
+    logger.info("===== Test::unknown tool with empty toolkit =====")
+    toolkit = LlmToolkit()
+    context = _make_context(("call_1", "anything", {}))
+
+    toolkit.execute_tools(context)
+
+    assert context.get_pending_function_calls() == []
+    assert "Available tools: none." in _get_outputs(context)["call_1"].output[0].text
+
+
+def test_llm_toolkit():
+    test_unknown_tool_gets_error_output()
+    test_unknown_tool_does_not_block_known_tools()
+    test_unknown_tool_uses_custom_error_formatter()
+    test_unknown_tool_with_empty_toolkit()
+    logger.info("\n✅ All LlmToolkit tests passed!")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--tests",
+        type=str,
+        default="all",
+        help="List of tests to execute (comma-separated string, default=all)",
+    )
+
+    opt = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(message)s",
+    )
+
+    test_llm_toolkit()
