@@ -1,7 +1,10 @@
+import json
 import logging
 import os
 import shutil
 import argparse
+import tempfile
+import warnings
 import numpy as np
 from ikomia.utils import tests, ik
 from ikomia.core import IODataType
@@ -9,7 +12,9 @@ from ikomia.dataprocess import \
     workflow, CWorkflow, CImageIO, CVideoIO, CPathIO, CNumericIO, CObjectDetectionIO, CInstanceSegmentationIO, \
     CSemanticSegmentationIO, CKeypointsIO, CGraphicsOutput
 from ikomia.dataprocess.registry import ik_registry
+from ikomia.dataprocess.workflow import AmbiguousTaskNameWarning
 import cv2
+import pytest
 
 logger = logging.getLogger(__name__)
 
@@ -502,6 +507,90 @@ def test_run_on():
     logger.warning("Workflow finished successfully")
 
 
+def _workflow_with_two_box_filters():
+    # Same algorithm twice, told apart by their kernel height
+    wf = workflow.create("DuplicateAlgorithm")
+    first = wf.add_task(name=ik.ocv_box_filter.name(), auto_connect=True)
+    second = wf.add_task(name=ik.ocv_box_filter.name(), auto_connect=True)
+    wf.set_parameters({ik.ocv_box_filter.kSizeHeight: "3"}, task_obj=first)
+    wf.set_parameters({ik.ocv_box_filter.kSizeHeight: "7"}, task_obj=second)
+    return wf, first, second
+
+
+def _save_and_get_exposed_kernel_heights(wf, exposed_params=None, exposed_outputs=None):
+    """Save the workflow and return the kSizeHeight of the task behind each exposed parameter / output."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "workflow.json")
+        wf.save(path, exposed_params=exposed_params, exposed_outputs=exposed_outputs)
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+
+    def kernel_height(json_task_id):
+        params = data["tasks"][json_task_id]["task_data"]["parameters"]
+        return next(p["value"] for p in params if p["name"] == ik.ocv_box_filter.kSizeHeight)
+
+    return (
+        [kernel_height(p["task_id"]) for p in data.get("exposed_parameters", [])],
+        [kernel_height(o["task_id"]) for o in data.get("exposed_outputs", [])],
+    )
+
+
+def test_save_exposed_task_keys():
+    logger.warning("===== Test: Workflow::save() exposed parameters/outputs task keys =====")
+    wf, first, second = _workflow_with_two_box_filters()
+    exposed = {ik.ocv_box_filter.kSizeWidth: {"name": "width"}}
+
+    # Ambiguous name: default behavior kept (first task), with a warning
+    with pytest.warns(AmbiguousTaskNameWarning, match="2 tasks are named"):
+        params, _ = _save_and_get_exposed_kernel_heights(wf, exposed_params={ik.ocv_box_filter.name(): exposed})
+    assert params == ["3"]
+
+    with pytest.warns(AmbiguousTaskNameWarning):
+        _, outputs = _save_and_get_exposed_kernel_heights(wf, exposed_outputs={ik.ocv_box_filter.name(): []})
+    assert outputs == ["3"]
+
+    # Unambiguous keys: no warning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", AmbiguousTaskNameWarning)
+        for key, expected in [
+            ((ik.ocv_box_filter.name(), 0), "3"),
+            ((ik.ocv_box_filter.name(), 1), "7"),
+            (second, "7"),
+            (wf.get_task_id(second), "7"),
+        ]:
+            params, outputs = _save_and_get_exposed_kernel_heights(
+                wf, exposed_params={key: exposed}, exposed_outputs={key: [{"index": 0}]}
+            )
+            assert params == [expected], key
+            assert outputs == [expected], key
+
+    # Opt-in strict mode
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", AmbiguousTaskNameWarning)
+        with pytest.raises(AmbiguousTaskNameWarning):
+            _save_and_get_exposed_kernel_heights(wf, exposed_params={ik.ocv_box_filter.name(): exposed})
+
+    # Errors
+    with pytest.raises(RuntimeError, match="can't be found"):
+        _save_and_get_exposed_kernel_heights(wf, exposed_params={"unknown_algorithm": exposed})
+    with pytest.raises(RuntimeError, match="out of range"):
+        _save_and_get_exposed_kernel_heights(wf, exposed_params={(ik.ocv_box_filter.name(), 2): exposed})
+    with pytest.raises(TypeError):
+        _save_and_get_exposed_kernel_heights(wf, exposed_params={(1, ik.ocv_box_filter.name()): exposed})
+
+
+def test_save_exposed_unique_name_no_warning():
+    logger.warning("===== Test: Workflow::save() exposed task name matching one task =====")
+    wf = workflow.create("UniqueAlgorithm")
+    wf.add_task(name=ik.ocv_box_filter.name(), auto_connect=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", AmbiguousTaskNameWarning)
+        params, outputs = _save_and_get_exposed_kernel_heights(
+            wf, exposed_params={ik.ocv_box_filter.name(): {}}, exposed_outputs={ik.ocv_box_filter.name(): []}
+        )
+    assert params and outputs
+
+
 def test_add_task():
     logger.warning("===== Test: Workflow::add_task() =====")
 
@@ -770,6 +859,9 @@ if __name__ == "__main__":
         test_run_on()
     if 'all' in running_tests or 'add_task' in running_tests:
         test_add_task()
+    if 'all' in running_tests or 'save_exposed' in running_tests:
+        test_save_exposed_task_keys()
+        test_save_exposed_unique_name_no_warning()
     if 'all' in running_tests or 'remove_task' in running_tests:
         test_remove_task()
     if 'all' in running_tests or 'connect_tasks' in running_tests:

@@ -23,6 +23,7 @@ import enum
 import logging
 import os
 import threading
+import warnings
 from typing import Optional, Union
 from urllib.parse import urlparse
 
@@ -48,6 +49,13 @@ from ikomia.dataprocess import (
 from ikomia.dataprocess.registry import IkomiaRegistry, ik_registry
 
 logger = logging.getLogger(__name__)
+
+
+class AmbiguousTaskNameWarning(UserWarning):
+    """
+    Warning emitted when a task name matches several tasks of a workflow: the first one is used.
+    Turn it into an error with ``warnings.simplefilter("error", AmbiguousTaskNameWarning)``.
+    """
 
 
 class Workflow(CWorkflow):
@@ -680,9 +688,11 @@ class Workflow(CWorkflow):
                         }
                     }
 
-                To specify a task, you can give a task name, a task instance or a task id. Be careful with task name
-                because, in case of workflow involving several times the same task, the function will expose parameters
-                of the first task only. Prefer using task instance or task id in this case.
+                To specify a task, you can give a task instance, a task id, a task name or a (task name, index)
+                tuple, where index is zero-based among the tasks with that name (see
+                :py:meth:`~ikomia.dataprocess.workflow.Workflow.find_task`). If a task name matches several tasks,
+                the first one is used and an :py:class:`AmbiguousTaskNameWarning` is emitted. An unknown task name
+                raises a RuntimeError.
 
                 If 'name" field is empty, the original task parameter name is used.
 
@@ -710,9 +720,11 @@ class Workflow(CWorkflow):
                         ]
                     }
 
-                To specify a task, you can give a task name, a task instance or a task id. Be careful with task name
-                because, in case of workflow involving several times the same task, the function will expose parameters
-                of the first task only. Prefer using task instance or task id in this case.
+                To specify a task, you can give a task instance, a task id, a task name or a (task name, index)
+                tuple, where index is zero-based among the tasks with that name (see
+                :py:meth:`~ikomia.dataprocess.workflow.Workflow.find_task`). If a task name matches several tasks,
+                the first one is used and an :py:class:`AmbiguousTaskNameWarning` is emitted. An unknown task name
+                raises a RuntimeError.
 
                 The 'description' field is optional.
 
@@ -807,22 +819,54 @@ class Workflow(CWorkflow):
 
         return False
 
+    def _resolve_task_id(self, task_key) -> int:
+        """
+        Get the task id identified by a task instance, a task id, a task name or a (task name, index) tuple.
+        A task name matching several tasks resolves to the first one and emits an
+        :py:class:`AmbiguousTaskNameWarning`.
+        """
+        if isinstance(task_key, CWorkflowTask):
+            return self.task_to_id[task_key.uuid]
+
+        if isinstance(task_key, int):
+            return task_key
+
+        if isinstance(task_key, tuple) and len(task_key) == 2:
+            name, index = task_key
+            if not isinstance(name, str) or not isinstance(index, int):
+                raise TypeError("Task identification tuple must be (task name, index).")
+
+            tasks = self.find_task(name)
+            if not 0 <= index < len(tasks):
+                raise RuntimeError(
+                    f"Algorithm {name} has {len(tasks)} instance(s) in the workflow: index {index} is out of range."
+                )
+            return self.task_to_id[tasks[index].uuid]
+
+        if isinstance(task_key, str):
+            tasks = self.find_task(task_key)
+            if not tasks:
+                raise RuntimeError(f"Algorithm {task_key} can't be found.")
+
+            task_id = self.task_to_id[tasks[0].uuid]
+            if len(tasks) > 1:
+                warnings.warn(
+                    f"{len(tasks)} tasks are named '{task_key}': using the first one (id {task_id}). "
+                    f"Pass the task instance, its id or ('{task_key}', index) to choose another one.",
+                    AmbiguousTaskNameWarning,
+                    stacklevel=4,  # _resolve_task_id <- _expose_* <- save <- caller
+                )
+            return task_id
+
+        raise TypeError(
+            "Task identification must be a task instance, a task id, a task name or a (task name, index) tuple."
+        )
+
     def _expose_parameters(self, exposed_params: dict):
         self.clear_exposed_parameters()
 
         for task_key in exposed_params:
-            if isinstance(task_key, CWorkflowTask):
-                task_id = self.task_to_id[task_key.uuid]
-            elif isinstance(task_key, int):
-                task_id = task_key
-            elif isinstance(task_key, str):
-                # TODO: how to manage multiple tasks with the same name
-                task = self.find_task(task_key, 0)
-                task_id = self.task_to_id[task.uuid]
-            else:
-                raise TypeError(
-                    "Task identification must be either a task instance, a task id or a task name."
-                )
+            task_id = self._resolve_task_id(task_key)
 
             if len(exposed_params[task_key]) == 0:
                 # Expose all parameters
@@ -845,18 +889,7 @@ class Workflow(CWorkflow):
         self.clear_outputs()
 
         for task_key in outputs:
-            if isinstance(task_key, CWorkflowTask):
-                task_id = self.task_to_id[task_key.uuid]
-            elif isinstance(task_key, int):
-                task_id = task_key
-            elif isinstance(task_key, str):
-                # TODO: how to manage multiple tasks with the same name
-                task = self.find_task(task_key, 0)
-                task_id = self.task_to_id[task.uuid]
-            else:
-                raise TypeError(
-                    "Task identification must be either a task instance, a task id or a task name."
-                )
+            task_id = self._resolve_task_id(task_key)
 
             if len(outputs[task_key]) == 0:
                 # Expose all outputs
