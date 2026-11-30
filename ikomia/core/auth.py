@@ -17,6 +17,8 @@ The module auth manages authentication to the Ikomia Scale platform (private alg
 """
 import logging
 import os
+import time
+from typing import Optional
 
 import requests
 from requests.auth import HTTPBasicAuth
@@ -31,11 +33,16 @@ class LoginSession:
     Session class to ease communication with Ikomia Scale/HUB through authenticated http requests.
     """
 
+    # Seconds during which is_authenticated() reuses its last result instead of sending a request
+    auth_cache_ttl: float = 60.0
+
     def __init__(self):
         self.session = requests.Session()
         self.token = os.environ.get("IKOMIA_TOKEN")
         self.username = os.environ.get("IKOMIA_USER")
         self.password = os.environ.get("IKOMIA_PWD")
+        # Last is_authenticated() result: (token it was computed for, status, time.monotonic() timestamp)
+        self._auth_cache: Optional[tuple] = None
 
     def authenticate(
         self, token: str = None, username: str = None, password: str = None
@@ -73,13 +80,19 @@ class LoginSession:
         self.session.headers.update(header)
 
         # check connection
+        self._auth_cache = None
         url = f"{config.main_cfg['hub']['url']}/v1/users/me/"
         r = self.session.get(url)
         r.raise_for_status()
+        self._set_auth_cache(True)
 
-    def is_authenticated(self) -> bool:
+    def is_authenticated(self, force: bool = False) -> bool:
         """
-        Check if user is authenticated.
+        Check if user is authenticated. The result is cached for :py:attr:`auth_cache_ttl` seconds (per token)
+        to avoid sending a request to the platform on every call.
+
+        Args:
+            force (bool): ignore the cached result and check with the platform.
 
         Returns:
             bool: authentication status.
@@ -87,14 +100,30 @@ class LoginSession:
         if self.token is None:
             return False
 
+        if not force and self._auth_cache is not None:
+            token, status, timestamp = self._auth_cache
+            if token == self.token and time.monotonic() - timestamp < self.auth_cache_ttl:
+                return status
+
         url = f"{config.main_cfg['hub']['url']}/v1/users/me/"
         try:
             r = self.session.get(url)
             r.raise_for_status()
+            status = True
         except Exception:
-            return False
+            status = False
 
-        return True
+        self._set_auth_cache(status)
+        return status
+
+    def clear_auth_cache(self):
+        """
+        Forget the cached authentication status: the next :py:meth:`is_authenticated` call checks with the platform.
+        """
+        self._auth_cache = None
+
+    def _set_auth_cache(self, status: bool):
+        self._auth_cache = (self.token, status, time.monotonic())
 
     def _create_token(self, ttl: int = 3600):
         url = config.main_cfg["hub"]["url"] + "/v1/users/me/tokens/"
