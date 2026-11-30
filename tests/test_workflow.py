@@ -636,7 +636,31 @@ def test_time_metrics():
         logger.warning(f"{t.name}: {t.get_elapsed_time()} - From start: {wf.get_elapsed_time_to(task_id)}")
 
     # tool function
-    logger.warning(wf.get_time_metrics())
+    metrics = wf.get_time_metrics()
+    logger.warning(metrics)
+    assert "total_time" in metrics
+    assert set(metrics) - {"total_time"} == set(ids)
+    for task_id in ids:
+        assert metrics[task_id]["task_name"] == wf.get_task(task_id).name
+        assert {"task_time", "time_from_start"} <= metrics[task_id].keys()
+
+
+def test_time_metrics_duplicate_algorithm():
+    logger.warning("===== Test::time metrics with the same algorithm twice =====")
+    img_path = os.path.join(tests.get_test_image_directory(), "Lena.png")
+    wf = workflow.create("DuplicateAlgorithm")
+    first = wf.add_task(name=ik.ocv_box_filter.name(), auto_connect=True)
+    second = wf.add_task(name=ik.ocv_box_filter.name(), auto_connect=True)
+    wf.set_image_input(path=img_path)
+    wf.run()
+
+    metrics = wf.get_time_metrics()
+    first_id, second_id = wf.get_task_id(first), wf.get_task_id(second)
+    assert first_id != second_id
+    # Both instances are reported, each under its own task id
+    for task_id in (first_id, second_id):
+        assert metrics[task_id]["task_name"] == ik.ocv_box_filter.name()
+        assert metrics[task_id]["time_from_start"] >= metrics[task_id]["task_time"]
 
 
 def test_get_task_output():
@@ -752,6 +776,8 @@ if __name__ == "__main__":
         test_connect_tasks()
     if 'all' in running_tests or 'time_metrics' in running_tests:
         test_time_metrics()
+    if 'all' in running_tests or 'time_metrics_duplicate' in running_tests:
+        test_time_metrics_duplicate_algorithm()
     if 'all' in running_tests or 'get_task_output' in running_tests:
         test_get_task_output()
     if 'all' in running_tests or 'test_video_stream' in running_tests:

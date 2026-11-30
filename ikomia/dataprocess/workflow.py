@@ -307,11 +307,12 @@ class Workflow(CWorkflow):
 
     def get_time_metrics(self) -> dict:
         """
-        Get metrics around workflow execution time. This includes the total execution time of the workflow, and for
+        Get metrics about workflow execution time. This includes the total execution time of the workflow, and for
         each task, the execution time and the execution time from the start.
 
         Returns:
-             dict: metrics
+             dict: "total_time" (ms) and, for each task id, a dict with "task_name", "task_time" (ms) and
+             "time_from_start" (ms)
         """
         metrics = {"total_time": self.get_total_elapsed_time()}
         ids = self.get_task_ids()
@@ -319,10 +320,11 @@ class Workflow(CWorkflow):
         for task_id in ids:
             t = self.get_task(task_id)
             task_metrics = {
+                "task_name": t.name,
                 "task_time": t.get_elapsed_time(),
                 "time_from_start": self.get_elapsed_time_to(task_id),
             }
-            metrics[t.name] = task_metrics
+            metrics[task_id] = task_metrics
 
         return metrics
 
