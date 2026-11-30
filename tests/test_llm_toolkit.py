@@ -22,7 +22,8 @@ from ikomia.dataprocess.io.llm import (
     LlmFunctionCallOutput,
     LlmInputTextContent,
 )
-from ikomia.utils.llm import LlmToolkit, LlmUnknownToolError
+from ikomia.utils.llm import LlmToolkit
+from ikomia.utils.llmexceptions import LlmError, LlmUnknownToolError
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,8 @@ def test_unknown_tool_uses_custom_error_formatter():
 
     assert len(received) == 1
     assert isinstance(received[0], LlmUnknownToolError)
+    assert isinstance(received[0], LlmError)
+    assert isinstance(received[0], LookupError)
     assert received[0].name == "does_not_exist"
     assert received[0].available == ["add"]
     assert _get_outputs(context)["call_1"].output[0].text == "custom error"
@@ -128,7 +131,17 @@ def test_unknown_tool_with_empty_toolkit():
     assert "Available tools: none." in _get_outputs(context)["call_1"].output[0].text
 
 
+def test_exceptions_reexported_from_llm_module():
+    logger.info("===== Test::exceptions still importable from ikomia.utils.llm =====")
+    from ikomia import utils
+    from ikomia.utils import llmexceptions
+
+    for name in llmexceptions.__all__:
+        assert getattr(utils.llm, name) is getattr(llmexceptions, name)
+
+
 def test_llm_toolkit():
+    test_exceptions_reexported_from_llm_module()
     test_unknown_tool_gets_error_output()
     test_unknown_tool_does_not_block_known_tools()
     test_unknown_tool_uses_custom_error_formatter()
