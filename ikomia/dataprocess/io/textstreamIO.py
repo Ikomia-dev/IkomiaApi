@@ -109,10 +109,11 @@ class TextStreamIO(CWorkflowTaskIO):
         """
         Background thread that reads chunks from C++ and puts them in the queue.
         """
-        # Start async reading if not already started
+        # read_next releases the GIL while waiting and is woken on data, end of stream or
+        # shutdown: the timeout only bounds how long a stop request can go unnoticed.
         try:
             while not self._stop_event.is_set():
-                chunk = self._cpp_io.read_next(0.001)
+                chunk = self._cpp_io.read_next(0.1)
                 if chunk:
                     self._chunk_queue.put(chunk)
                 elif self.is_read_finished():
