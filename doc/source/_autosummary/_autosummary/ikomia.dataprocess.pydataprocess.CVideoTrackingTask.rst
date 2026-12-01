@@ -53,6 +53,7 @@ CVideoTrackingTask
         ~CVideoTrackingTask.init_long_process
         ~CVideoTrackingTask.is_graphics_changed_listening
         ~CVideoTrackingTask.is_mask_available
+        ~CVideoTrackingTask.is_stopped
         ~CVideoTrackingTask.parameters_modified
         ~CVideoTrackingTask.remove_input
         ~CVideoTrackingTask.run
@@ -105,6 +106,7 @@ CVideoTrackingTask
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
     .. automethod:: is_mask_available
+    .. automethod:: is_stopped
     .. automethod:: manage_outputs
     .. automethod:: notify_video_end
     .. automethod:: notify_video_start

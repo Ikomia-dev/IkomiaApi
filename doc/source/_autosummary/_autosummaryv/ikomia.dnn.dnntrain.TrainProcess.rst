@@ -46,6 +46,7 @@
         ~TrainProcess.graphics_changed
         ~TrainProcess.init_long_process
         ~TrainProcess.is_graphics_changed_listening
+        ~TrainProcess.is_stopped
         ~TrainProcess.parameters_modified
         ~TrainProcess.remove_input
         ~TrainProcess.run
@@ -89,6 +90,7 @@
     .. automethod:: graphics_changed
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
+    .. automethod:: is_stopped
     .. automethod:: log_param
     .. automethod:: log_params
     .. automethod:: log_metric

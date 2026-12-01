@@ -60,6 +60,7 @@ CSemanticSegmentationTask
         ~CSemanticSegmentationTask.init_long_process
         ~CSemanticSegmentationTask.is_graphics_changed_listening
         ~CSemanticSegmentationTask.is_mask_available
+        ~CSemanticSegmentationTask.is_stopped
         ~CSemanticSegmentationTask.parameters_modified
         ~CSemanticSegmentationTask.remove_input
         ~CSemanticSegmentationTask.run

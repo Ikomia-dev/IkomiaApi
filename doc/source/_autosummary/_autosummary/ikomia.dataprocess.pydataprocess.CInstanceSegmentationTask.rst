@@ -60,6 +60,7 @@ CInstanceSegmentationTask
         ~CInstanceSegmentationTask.init_long_process
         ~CInstanceSegmentationTask.is_graphics_changed_listening
         ~CInstanceSegmentationTask.is_mask_available
+        ~CInstanceSegmentationTask.is_stopped
         ~CInstanceSegmentationTask.parameters_modified
         ~CInstanceSegmentationTask.remove_input
         ~CInstanceSegmentationTask.run

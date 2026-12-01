@@ -39,6 +39,7 @@ CDnnTrainTask
         ~CDnnTrainTask.graphics_changed
         ~CDnnTrainTask.init_long_process
         ~CDnnTrainTask.is_graphics_changed_listening
+        ~CDnnTrainTask.is_stopped
         ~CDnnTrainTask.parameters_modified
         ~CDnnTrainTask.remove_input
         ~CDnnTrainTask.run
@@ -89,6 +90,7 @@ CDnnTrainTask
     .. automethod:: graphics_changed
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
+    .. automethod:: is_stopped
     .. automethod:: parameters_modified
     .. automethod:: remove_input
     .. automethod:: run

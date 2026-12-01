@@ -63,6 +63,7 @@ CClassificationTask
         ~CClassificationTask.init_long_process
         ~CClassificationTask.is_graphics_changed_listening
         ~CClassificationTask.is_mask_available
+        ~CClassificationTask.is_stopped
         ~CClassificationTask.parameters_modified
         ~CClassificationTask.remove_input
         ~CClassificationTask.run

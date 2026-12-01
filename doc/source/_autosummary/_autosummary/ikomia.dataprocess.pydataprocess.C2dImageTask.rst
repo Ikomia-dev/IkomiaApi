@@ -54,6 +54,7 @@
         ~C2dImageTask.global_input_changed
         ~C2dImageTask.init_long_process
         ~C2dImageTask.is_graphics_changed_listening
+        ~C2dImageTask.is_stopped
         ~C2dImageTask.parameters_modified
         ~C2dImageTask.remove_input
         ~C2dImageTask.run
@@ -105,6 +106,7 @@
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
     .. automethod:: is_mask_available
+    .. automethod:: is_stopped
     .. automethod:: parameters_modified
     .. automethod:: remove_input
     .. automethod:: run

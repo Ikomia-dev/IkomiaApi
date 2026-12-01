@@ -62,6 +62,7 @@ CKeypointDetectionTask
         ~CKeypointDetectionTask.init_long_process
         ~CKeypointDetectionTask.is_graphics_changed_listening
         ~CKeypointDetectionTask.is_mask_available
+        ~CKeypointDetectionTask.is_stopped
         ~CKeypointDetectionTask.parameters_modified
         ~CKeypointDetectionTask.remove_input
         ~CKeypointDetectionTask.run

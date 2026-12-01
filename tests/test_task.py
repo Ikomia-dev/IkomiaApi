@@ -1,6 +1,8 @@
 import os.path
 import logging
 import argparse
+import threading
+import time
 from ikomia.utils import tests
 from ikomia import core, dataio, dataprocess
 from ikomia.core import task
@@ -458,6 +460,59 @@ def test_task_parameters():
     assert params["ddepth"] == "-1"
 
 
+def test_task_is_stopped():
+    logger.warning("===== Test: CWorkflowTask.is_stopped() =====")
+    t = core.CWorkflowTask("MyTask")
+    assert not t.is_stopped()
+    t.stop()
+    assert t.is_stopped()
+    # A new run resets the flag
+    t.begin_task_run()
+    assert not t.is_stopped()
+    t.end_task_run()
+
+
+class _PollingTask(core.CWorkflowTask):
+    """Long-running Python task that exits as soon as a stop is requested."""
+
+    def __init__(self, name: str):
+        core.CWorkflowTask.__init__(self, name)
+        self.started = threading.Event()
+        self.stopped_early = False
+
+    def run(self):
+        self.begin_task_run()
+        self.started.set()
+        deadline = time.perf_counter() + 10.0
+        while time.perf_counter() < deadline:
+            if self.is_stopped():
+                self.stopped_early = True
+                break
+            time.sleep(0.01)
+        self.end_task_run()
+
+
+def test_task_is_stopped_in_workflow():
+    logger.warning("===== Test: CWorkflow.stop() seen by a task polling is_stopped() =====")
+    from ikomia.dataprocess import workflow
+
+    wf = workflow.create("StopTest")
+    polling_task = _PollingTask("polling_task")
+    wf.add_task(task=polling_task)
+
+    start = time.perf_counter()
+    try:
+        with wf.run_in_thread():
+            assert polling_task.started.wait(timeout=5.0), "task did not start"
+            wf.stop()
+    except RuntimeError:
+        pass  # the workflow may report the cancellation
+    elapsed = time.perf_counter() - start
+
+    assert polling_task.stopped_early, "the task never saw the stop request"
+    assert elapsed < 5.0, f"workflow took {elapsed:.1f}s to stop"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--wgisd_dir",
@@ -488,3 +543,6 @@ if __name__ == "__main__":
         test_cpp_dnn_train_task()
     if 'all' in running_tests or 'parameters' in running_tests:
         test_task_parameters()
+    if 'all' in running_tests or 'is_stopped' in running_tests:
+        test_task_is_stopped()
+        test_task_is_stopped_in_workflow()

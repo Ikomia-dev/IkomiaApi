@@ -48,6 +48,7 @@ CVideoOFTask
         ~CVideoOFTask.init_long_process
         ~CVideoOFTask.is_graphics_changed_listening
         ~CVideoOFTask.is_mask_available
+        ~CVideoOFTask.is_stopped
         ~CVideoOFTask.notify_video_end
         ~CVideoOFTask.notify_video_start
         ~CVideoOFTask.parameters_modified
@@ -105,6 +106,7 @@ CVideoOFTask
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
     .. automethod:: is_mask_available
+    .. automethod:: is_stopped
     .. automethod:: notify_video_end
     .. automethod:: notify_video_start
     .. automethod:: parameters_modified

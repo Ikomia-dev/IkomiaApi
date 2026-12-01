@@ -28,6 +28,7 @@ C2dImageInteractiveTask
         ~C2dImageInteractiveTask.global_input_changed
         ~C2dImageInteractiveTask.graphics_changed
         ~C2dImageInteractiveTask.is_graphics_changed_listening
+        ~C2dImageInteractiveTask.is_stopped
         ~C2dImageInteractiveTask.set_active
 
     .. rubric:: Inherited methods
@@ -112,6 +113,7 @@ C2dImageInteractiveTask
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
     .. automethod:: is_mask_available
+    .. automethod:: is_stopped
     .. automethod:: parameters_modified
     .. automethod:: remove_input
     .. automethod:: run

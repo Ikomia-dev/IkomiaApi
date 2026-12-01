@@ -58,6 +58,7 @@ CObjectDetectionTask
         ~CObjectDetectionTask.init_long_process
         ~CObjectDetectionTask.is_graphics_changed_listening
         ~CObjectDetectionTask.is_mask_available
+        ~CObjectDetectionTask.is_stopped
         ~CObjectDetectionTask.parameters_modified
         ~CObjectDetectionTask.remove_input
         ~CObjectDetectionTask.run

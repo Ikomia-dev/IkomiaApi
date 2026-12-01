@@ -51,6 +51,7 @@ CVideoTask
         ~CVideoTask.init_long_process
         ~CVideoTask.is_graphics_changed_listening
         ~CVideoTask.is_mask_available
+        ~CVideoTask.is_stopped
         ~CVideoTask.parameters_modified
         ~CVideoTask.remove_input
         ~CVideoTask.run
@@ -104,6 +105,7 @@ CVideoTask
     .. automethod:: init_long_process
     .. automethod:: is_graphics_changed_listening
     .. automethod:: is_mask_available
+    .. automethod:: is_stopped
     .. automethod:: notify_video_end
     .. automethod:: notify_video_start
     .. automethod:: parameters_modified
