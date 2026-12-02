@@ -20,7 +20,7 @@ import pytest
 from PIL import Image
 
 from ikomia.core import IODataType
-from ikomia.dataprocess import CImageIO, CObjectDetectionIO
+from ikomia.dataprocess import CBlobMeasureIO, CImageIO, CObjectDetectionIO
 from ikomia.dataprocess.io import DataDictIO
 from ikomia.dataprocess.io.llm import (
     LlmFormatOptions,
@@ -58,6 +58,10 @@ class _MyDetectionIO(CObjectDetectionIO):
     """Python subclass of a bound I/O class."""
 
 
+class _MyBlobIO(CBlobMeasureIO):
+    """Python subclass of a bound I/O class with no specific formatter."""
+
+
 def _text(parts) -> list[str]:
     return [p.text for p in parts]
 
@@ -86,8 +90,13 @@ def test_python_io_uses_its_own_to_json():
 
 def test_mro_fallback_for_python_subclass():
     det = _MyDetectionIO()
-    det.add_object(0, "cat", 0.7, 1.0, 2.0, 3.0, 4.0, [0, 0, 255])
-    assert to_llm_content(det) == [LlmInputTextContent(text=det.to_json(["json_format", "indented"]))]
+    plain = CObjectDetectionIO()
+    for io in (det, plain):
+        io.add_object(0, "cat", 0.7, 1.0, 2.0, 3.0, 4.0, [0, 0, 255])
+    assert to_llm_content(det) == to_llm_content(plain)  # parent class formatter
+
+    blob = _MyBlobIO()
+    assert to_llm_content(blob) == [LlmInputTextContent(text=blob.to_json(["json_format", "indented"]))]
 
 
 def test_subclass_formatter_wins():
@@ -108,10 +117,14 @@ def test_none_hands_over_to_parent_formatter():
 
     registry.register(_MyDetectionIO, declining)
     det = _MyDetectionIO()
-    assert to_llm_content(det, registry=registry) == [
-        LlmInputTextContent(text=det.to_json(["json_format", "indented"]))
-    ]
+    assert to_llm_content(det, registry=registry) == [LlmInputTextContent(text="Object detection: no objects.")]
     assert calls == [det]
+
+    registry.register(_MyBlobIO, declining)
+    blob = _MyBlobIO()
+    assert to_llm_content(blob, registry=registry) == [
+        LlmInputTextContent(text=blob.to_json(["json_format", "indented"]))
+    ]
 
 
 def test_no_formatter_raises_type_error():
@@ -202,8 +215,9 @@ def test_nested_list_in_rich_list_is_formatted_recursively():
 def test_options_reach_formatters():
     compact = LlmFormatOptions(json_indent=None)
     assert _text(to_llm_content({"a": [1, 2]}, compact)) == ['{"a": [1, 2]}']
-    det = _detection_io()
-    assert _text(to_llm_content(det, compact)) == [det.to_json(["json_format", "compact"])]
+    blob = CBlobMeasureIO()
+    assert _text(to_llm_content(blob, compact)) == [blob.to_json(["json_format", "compact"])]
+    assert "#1 person 0.9 " in to_llm_content(_detection_io(), LlmFormatOptions(decimals=1))[0].text
 
 
 def test_options_are_frozen():

@@ -175,11 +175,12 @@ def test_toolkit_formatter_is_local():
     logger.info("===== Test::toolkit formatter overrides only this toolkit =====")
     toolkit = _detection_toolkit()
     other = _detection_toolkit()
+    global_formatter = default_registry.get(CObjectDetectionIO)
     registered = toolkit.formatter(CObjectDetectionIO)(_people_only)
 
     assert registered is _people_only
     assert toolkit.formatters is not default_registry
-    assert default_registry.get(CObjectDetectionIO) is None
+    assert default_registry.get(CObjectDetectionIO) is global_formatter
     assert other.formatters is default_registry
 
     context = _make_context(("call_1", "detect", {}))
@@ -212,14 +213,14 @@ def test_toolkit_formatter_decorator_keeps_own_registry():
 
 def test_format_options_reach_formatters():
     logger.info("===== Test::toolkit format options reach formatters =====")
-    options = LlmFormatOptions(json_indent=None)
+    options = LlmFormatOptions(json_indent=None, max_objects=1)
     toolkit = _detection_toolkit(format_options=options)
     context = _make_context(("call_1", "detect", {}))
 
     toolkit.execute_tools(context)
 
-    expected = _detection_io().to_json(["json_format", "compact"])
-    assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text=expected)]
+    assert _get_outputs(context)["call_1"].output == to_llm_content(_detection_io(), options)
+    assert "… 2 more objects not listed" in _get_outputs(context)["call_1"].output[0].text
     assert toolkit.format_output({"a": 1}) == [LlmInputTextContent(text='{"a": 1}')]
 
 

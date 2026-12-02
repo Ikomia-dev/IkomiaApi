@@ -25,7 +25,7 @@ LlmContent = LlmInputTextContent | LlmInputImageContent
 
 
 @dataclass(frozen=True, kw_only=True)
-class LlmFormatOptions:
+class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
     """
     Options passed to every formatter.
 
@@ -40,6 +40,16 @@ class LlmFormatOptions:
         jpeg_quality (int): JPEG quality, from 1 to 95.
         image_size_note (bool): add a text part giving the original and sent sizes when an image is downscaled.
             Coordinates in other outputs stay in original image pixels.
+        max_objects (int | None): objects listed per result I/O (detection, segmentation, keypoints). When there
+            are more, the highest-confidence ones are listed, keeping their original numbers. ``None`` lists all.
+        decimals (int): decimals of confidence scores.
+        include_masks (bool): add the outline of each instance segmentation object, as a polygon in pixels
+            (largest contour only, holes left out), simplified with the Douglas-Peucker algorithm
+            (``CGraphicsConversion.simplify_polygon``).
+        polygon_tolerance (float): maximum distance between the true outline and the polygon, as a fraction of
+            the object size (square root of its mask area). 0.01 keeps the outline within 1% of the object size.
+        max_polygon_points (int): maximum points per polygon, at least 3. When the tolerance needs more points,
+            it is raised until the polygon fits (the most significant vertices are kept).
     """
 
     json_indent: int | None = 2
@@ -47,6 +57,11 @@ class LlmFormatOptions:
     image_max_side: int | None = 1568
     jpeg_quality: int = 85
     image_size_note: bool = True
+    max_objects: int | None = 100
+    decimals: int = 2
+    include_masks: bool = False
+    polygon_tolerance: float = 0.01
+    max_polygon_points: int = 64
 
     def __post_init__(self):
         if self.image_format not in ("auto", "jpeg", "png"):
@@ -55,6 +70,14 @@ class LlmFormatOptions:
             raise ValueError(f"image_max_side must be at least 1 or None, got {self.image_max_side}")
         if not 1 <= self.jpeg_quality <= 95:
             raise ValueError(f"jpeg_quality must be between 1 and 95, got {self.jpeg_quality}")
+        if self.max_objects is not None and self.max_objects < 0:
+            raise ValueError(f"max_objects must be at least 0 or None, got {self.max_objects}")
+        if self.decimals < 0:
+            raise ValueError(f"decimals must be at least 0, got {self.decimals}")
+        if self.polygon_tolerance < 0:
+            raise ValueError(f"polygon_tolerance must be at least 0, got {self.polygon_tolerance}")
+        if self.max_polygon_points < 3:
+            raise ValueError(f"max_polygon_points must be at least 3, got {self.max_polygon_points}")
 
 
 LlmFormatter = Callable[[Any, LlmFormatOptions], list[LlmContent] | None]

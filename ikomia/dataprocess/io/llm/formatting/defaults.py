@@ -16,6 +16,7 @@
 
 from ikomia.dataprocess.io.llm.formatting.basic import register_basic
 from ikomia.dataprocess.io.llm.formatting.images import register_images
+from ikomia.dataprocess.io.llm.formatting.objects import register_objects
 from ikomia.dataprocess.io.llm.formatting.registry import LlmFormatterRegistry
 
 default_registry = LlmFormatterRegistry()
@@ -23,6 +24,7 @@ default_registry = LlmFormatterRegistry()
 
 register_basic(default_registry)
 register_images(default_registry)
+register_objects(default_registry)
 
 
 def llm_formatter(cls: type):
