@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ikomia.core import IODataType
+from ikomia.core import CWorkflowTaskIO, IODataType
 from ikomia.dataprocess import CBlobMeasureIO, CImageIO, CObjectDetectionIO
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
@@ -145,6 +145,98 @@ def test_copy_isolation():
     finally:
         default_registry.unregister(_MyDetectionIO)
     assert default_registry.get(_MyDetectionIO) is None
+
+
+def test_copy_keeps_parent():
+    parent = default_registry.child()
+    registry = LlmFormatterRegistry({int: lambda obj, options: []}, parent=parent)
+    copy = registry.copy()
+    assert copy.parent is parent
+    assert copy.get(int) is registry.get(int)
+    copy.unregister(int)
+    assert registry.get(int) is not None
+
+
+# --- Child registries ---
+
+
+def test_child_overrides_without_changing_parent():
+    child = default_registry.child()
+    assert child.parent is default_registry
+    assert child.get(CObjectDetectionIO) is None
+    fn = child.register(CObjectDetectionIO, lambda obj, options: [LlmInputTextContent(text="child")])
+
+    assert default_registry.get(CObjectDetectionIO) is not fn
+    assert _text(to_llm_content(_detection_io(), registry=child)) == ["child"]
+    assert _text(to_llm_content(_detection_io())) != ["child"]
+    # Anything else comes from the parent
+    assert to_llm_content({"a": 1}, registry=child) == to_llm_content({"a": 1})
+
+
+def test_child_sees_parent_formatters_registered_later():
+    child = default_registry.child()
+
+    @llm_formatter(_MyDetectionIO)
+    def global_fn(obj, options):
+        return [LlmInputTextContent(text="global")]
+
+    try:
+        assert _text(to_llm_content(_MyDetectionIO(), registry=child)) == ["global"]
+    finally:
+        default_registry.unregister(_MyDetectionIO)
+    assert _text(to_llm_content(_MyDetectionIO(), registry=child)) == ["Object detection: no objects."]
+
+
+def test_child_none_hands_over_to_parent_for_same_class():
+    child = default_registry.child()
+    calls = []
+
+    @child.register(CObjectDetectionIO)
+    def declining(obj, options):
+        calls.append(obj)
+        return None
+
+    det = _detection_io()
+    assert to_llm_content(det, registry=child) == to_llm_content(det)
+    assert calls == [det]
+
+
+def test_specific_class_wins_over_nearer_layer():
+    child = default_registry.child()
+    child.register(CWorkflowTaskIO, lambda obj, options: [LlmInputTextContent(text="child base")])
+    # The parent's CObjectDetectionIO formatter is more specific than the child's base-class one
+    assert _text(to_llm_content(_detection_io(), registry=child)) != ["child base"]
+    assert _text(to_llm_content(_MyBlobIO(), registry=child)) == ["child base"]
+
+
+def test_resolve_order_across_layers():
+    parent = LlmFormatterRegistry()
+    child = parent.child()
+    grandchild = child.child()
+    parent_int, parent_obj = parent.register(int, lambda o, opt: []), parent.register(object, lambda o, opt: [])
+    child_int = child.register(int, lambda o, opt: [])
+    grandchild_obj = grandchild.register(object, lambda o, opt: [])
+    assert grandchild.resolve(int) == [child_int, parent_int, grandchild_obj, parent_obj]
+
+
+def test_child_specific_formatter_and_unregister():
+    parent = LlmFormatterRegistry()
+    child = parent.child()
+    parent.register(int, lambda obj, options: [LlmInputTextContent(text="parent")])
+    assert child.has_specific_formatter(3)
+    assert not child.has_specific_formatter({"a": 1})
+
+    child.register(int, lambda obj, options: [LlmInputTextContent(text="child")])
+    assert _text(child.format(3, LlmFormatOptions())) == ["child"]
+    child.unregister(int)
+    assert _text(child.format(3, LlmFormatOptions())) == ["parent"]
+    child.unregister(int)  # parent formatter is not removed
+    assert parent.get(int) is not None
+
+
+def test_parent_must_be_registry():
+    with pytest.raises(TypeError):
+        LlmFormatterRegistry(parent={})
 
 
 def test_register_as_decorator_returns_function():

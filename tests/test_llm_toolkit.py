@@ -25,7 +25,9 @@ from ikomia.dataprocess.io.llm import (
     LlmFunctionCall,
     LlmFunctionCallOutput,
     LlmInputTextContent,
+    LlmFormatterRegistry,
     default_registry,
+    llm_formatter,
     to_llm_content,
 )
 from ikomia.utils.llm import LlmToolkit
@@ -179,9 +181,10 @@ def test_toolkit_formatter_is_local():
     registered = toolkit.formatter(CObjectDetectionIO)(_people_only)
 
     assert registered is _people_only
-    assert toolkit.formatters is not default_registry
+    assert toolkit.formatters.parent is default_registry
+    assert toolkit.formatters.get(CObjectDetectionIO) is _people_only
     assert default_registry.get(CObjectDetectionIO) is global_formatter
-    assert other.formatters is default_registry
+    assert other.formatters.get(CObjectDetectionIO) is None
 
     context = _make_context(("call_1", "detect", {}))
     toolkit.execute_tools(context)
@@ -209,6 +212,64 @@ def test_toolkit_formatter_decorator_keeps_own_registry():
     assert toolkit.formatters is registry
     assert registry.get(CObjectDetectionIO) is first
     assert registry.get(Image.Image) is second
+
+
+class _CountIO(CObjectDetectionIO):
+    """I/O type whose formatter is registered globally after the toolkit is created (e.g. a HUB plugin)."""
+
+
+def test_toolkit_sees_global_formatters_registered_later():
+    logger.info("===== Test::toolkit uses global formatters registered after its creation =====")
+    toolkit = LlmToolkit()
+    toolkit.formatter(Image.Image)(lambda obj, options: [LlmInputTextContent(text="image")])
+
+    @llm_formatter(_CountIO)
+    def format_count(io, options):
+        return [LlmInputTextContent(text="count")]
+
+    try:
+        assert toolkit.format_output(_CountIO()) == [LlmInputTextContent(text="count")]
+    finally:
+        default_registry.unregister(_CountIO)
+    assert toolkit.format_output(_CountIO()) == to_llm_content(CObjectDetectionIO())
+
+
+def test_toolkit_does_not_change_given_registry():
+    logger.info("===== Test::toolkit overrides don't change the registry given at creation =====")
+    shared = default_registry.child()
+    first = _detection_toolkit(formatters=shared)
+    second = _detection_toolkit(formatters=shared)
+    first.formatter(CObjectDetectionIO)(_people_only)
+
+    assert shared.get(CObjectDetectionIO) is None
+    assert first.formatters.parent is shared
+    assert first.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
+    assert second.format_output(_detection_io()) == to_llm_content(_detection_io())
+
+    # Formatters added to the shared registry later reach both toolkits, the override still wins in the first
+    shared.register(CObjectDetectionIO, lambda io, options: [LlmInputTextContent(text="shared")])
+    assert first.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
+    assert second.format_output(_detection_io()) == [LlmInputTextContent(text="shared")]
+
+
+def test_toolkit_override_hands_over_with_none():
+    logger.info("===== Test::toolkit override returning None falls back to the global formatter =====")
+    toolkit = _detection_toolkit()
+
+    @toolkit.formatter(CObjectDetectionIO)
+    def people_if_any(io, options):
+        n = sum(o.label == "person" for o in io.get_objects())
+        return [LlmInputTextContent(text=f"{n} people")] if n else None
+
+    assert toolkit.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
+    assert toolkit.format_output(CObjectDetectionIO()) == to_llm_content(CObjectDetectionIO())
+
+
+def test_toolkit_custom_registry_without_parent():
+    logger.info("===== Test::toolkit with a standalone registry =====")
+    registry = LlmFormatterRegistry({str: lambda obj, options: [LlmInputTextContent(text=obj.upper())]})
+    toolkit = LlmToolkit(formatters=registry)
+    assert toolkit.format_output("hi") == [LlmInputTextContent(text="HI")]
 
 
 def test_format_options_reach_formatters():

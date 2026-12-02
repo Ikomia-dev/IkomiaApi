@@ -163,7 +163,7 @@ def format_my_count(io, options):
 
 ### For one toolkit
 
-{py:meth}`LlmToolkit.formatter <ikomia.utils.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only. The global formatters and other toolkits are not affected.
+{py:meth}`LlmToolkit.formatter <ikomia.utils.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only. The global formatters and other toolkits are not affected, and formatters registered globally later (e.g. by a HUB algorithm loaded afterwards) are still used by the toolkit.
 
 ```python
 from ikomia.dataprocess import CObjectDetectionIO
@@ -179,7 +179,9 @@ def people_only(io, options):
     return [LlmInputTextContent(text=f"{n} people")]
 ```
 
-For a single call, pass a registry: `to_llm_content(obj, registry=my_registry)`, where `my_registry = default_registry.copy()` is changed with `my_registry.register(cls, fn)`.
+For a single call, pass a registry: `to_llm_content(obj, registry=my_registry)`, where `my_registry = default_registry.child()` is changed with `my_registry.register(cls, fn)`.
+
+A child registry holds only its own formatters and reads the others from its parent when an object is formatted, so it sees formatters registered on the parent later. For one class, its own formatter comes first, and returning `None` hands over to the parent's formatter for that class: an override can handle some cases and leave the rest to the default format. `copy()` instead gives a registry's own formatters and parent, without links between the copy and the original.
 
 ### Handing over to the parent formatter
 

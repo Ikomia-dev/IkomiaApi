@@ -69,11 +69,14 @@ class LlmToolkit:
             format_options (LlmFormatOptions | None): options used to format tool outputs.
                 Defaults to ``LlmFormatOptions()``.
             formatters (LlmFormatterRegistry | None): formatters used for tool outputs. Defaults to the global
-                ``default_registry``. Use :py:meth:`formatter` to override a formatter for this toolkit only.
+                ``default_registry``. The toolkit reads them through its own child registry (see
+                :py:attr:`formatters`), so formatters registered there later are used too, and it never changes
+                them. Use :py:meth:`formatter` to override a formatter for this toolkit only.
         """
         self.functions: dict[str, Callable] = {}
         self.format_options = format_options if format_options is not None else LlmFormatOptions()
-        self.formatters = formatters if formatters is not None else default_registry
+        self.formatters: LlmFormatterRegistry = (formatters if formatters is not None else default_registry).child()
+        """Formatters of this toolkit: its own overrides, whose parent is the registry given at creation."""
 
     @staticmethod
     def _annotation_to_schema(annotation: Any) -> dict:
@@ -326,8 +329,9 @@ class LlmToolkit:
         """
         Decorator registering a formatter for this toolkit only.
 
-        The global ``default_registry`` and other toolkits are not affected: the first override makes this
-        toolkit use its own copy of the registry.
+        The override is stored in this toolkit's own registry: the global ``default_registry``, the registry given
+        at creation and other toolkits are not affected. Return ``None`` from the formatter to hand over to the
+        formatter of the parent registry for the same class.
 
         Example::
 
@@ -342,8 +346,6 @@ class LlmToolkit:
         Returns:
             Callable: decorator returning the formatter unchanged.
         """
-        if self.formatters is default_registry:
-            self.formatters = default_registry.copy()
         return self.formatters.register(cls)
 
     @staticmethod
