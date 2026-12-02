@@ -24,8 +24,8 @@ from PIL import Image
 from ikomia.core import IODataType  # pylint: disable=E0611
 from ikomia.dataprocess import CImageIO  # pylint: disable=E0611
 from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
-from ikomia.dataprocess.io.llm.formatting.other import summarize_array
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.text import summarize_array
 
 # Modes kept as they are: anything else is converted to RGB, or RGBA if it has transparency
 _KEPT_MODES = {"RGB", "RGBA", "L", "1"}

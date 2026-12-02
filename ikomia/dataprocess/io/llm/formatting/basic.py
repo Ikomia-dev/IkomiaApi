@@ -14,12 +14,12 @@
 
 """Pass-through and generic fallback formatters."""
 
-import json
 from typing import Any
 
 from ikomia.core import CWorkflowTaskIO  # pylint: disable=E0611
 from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.text import dumps_json
 
 
 def format_str(obj: str, _options: LlmFormatOptions) -> list[LlmContent]:
@@ -41,23 +41,6 @@ def format_task_io(obj: CWorkflowTaskIO, options: LlmFormatOptions) -> list[LlmC
 def format_object(obj: Any, options: LlmFormatOptions) -> list[LlmContent]:
     """Anything else: JSON, with ``repr`` for values JSON can't encode."""
     return [LlmInputTextContent(text=dumps_json(obj, options))]
-
-
-def dumps_json(obj: Any, options: LlmFormatOptions) -> str:
-    """
-    Serialize to JSON with the indentation from the options, ``repr`` for non-serializable values.
-    Compact JSON (``json_indent`` ``None`` or ``0``) has no spaces after separators.
-
-    Args:
-        obj (Any): value to serialize.
-        options (LlmFormatOptions): formatting options.
-
-    Returns:
-        str: JSON text.
-    """
-    if options.json_indent:
-        return json.dumps(obj, ensure_ascii=False, indent=options.json_indent, default=repr)
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=repr)
 
 
 def register_basic(registry: LlmFormatterRegistry) -> None:

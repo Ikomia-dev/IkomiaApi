@@ -44,9 +44,8 @@ from ikomia.dataprocess import (  # pylint: disable=E0611
 )
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
 from ikomia.dataprocess.io.llm.formatting.images import downscale_array, image_to_content, is_image_array, to_uint8
-from ikomia.dataprocess.io.llm.formatting.other import summarize_array
-from ikomia.dataprocess.io.llm.formatting.objects import format_number, select_objects
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.text import format_number, select_objects, summarize_array
 
 OVERLAY_RESULT_TYPES = (CObjectDetectionIO, CInstanceSegmentationIO, CKeypointsIO, CTextIO)
 """Result I/O types that can be drawn on an image."""

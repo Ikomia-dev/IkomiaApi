@@ -22,7 +22,8 @@ from ikomia.core import CPointF
 from ikomia.dataprocess import CInstanceSegmentationIO, CKeypointsIO, CObjectDetectionIO
 from ikomia.dataprocess.io.llm import LlmFormatOptions, LlmInputTextContent, to_llm_content
 from ikomia.dataprocess.io.llm.formatting import select_objects
-from ikomia.dataprocess.io.llm.formatting.objects import format_box, format_conf, format_polygon, summarize_labels
+from ikomia.dataprocess.io.llm.formatting.objects import summarize_labels
+from ikomia.dataprocess.io.llm.formatting.text import format_box, format_conf, format_polygon
 
 RED = [255, 0, 0]
 

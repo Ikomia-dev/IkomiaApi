@@ -19,10 +19,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
-from ikomia.dataprocess.io.llm.formatting.basic import dumps_json
 from ikomia.dataprocess.io.llm.formatting.defaults import default_registry
 from ikomia.dataprocess.io.llm.formatting.overlay import OVERLAY_RESULT_TYPES, is_overlay_image, with_overlay
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions
+from ikomia.dataprocess.io.llm.formatting.text import dumps_json
 
 logger = logging.getLogger(__name__)
 

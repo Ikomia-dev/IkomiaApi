@@ -15,19 +15,23 @@
 """Global formatter registry."""
 
 from ikomia.dataprocess.io.llm.formatting.basic import register_basic
+from ikomia.dataprocess.io.llm.formatting.data import register_data
 from ikomia.dataprocess.io.llm.formatting.images import register_images
 from ikomia.dataprocess.io.llm.formatting.objects import register_objects
-from ikomia.dataprocess.io.llm.formatting.other import register_other
+from ikomia.dataprocess.io.llm.formatting.ocr import register_ocr
 from ikomia.dataprocess.io.llm.formatting.overlay import register_overlay
 from ikomia.dataprocess.io.llm.formatting.registry import LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.semantic_segmentation import register_semantic_segmentation
 
 default_registry = LlmFormatterRegistry()
-"""Global registry used when no registry is given to ``to_llm_content``."""
+"""Global formatters used by ``to_llm_content`` (overrides go in ``LlmFormatOptions.formatters``)."""
 
 register_basic(default_registry)
 register_images(default_registry)
 register_objects(default_registry)
-register_other(default_registry)
+register_ocr(default_registry)
+register_semantic_segmentation(default_registry)
+register_data(default_registry)
 register_overlay(default_registry)
 
 

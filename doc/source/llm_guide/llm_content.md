@@ -233,6 +233,8 @@ for number, obj in select_objects(io.get_objects(), options.max_objects):
 
 `select_objects` keeps each object's original number when some are left out, and `format_number` adds the overlay letter when there is one.
 
+The same module has helpers for the rest of a line, matching the built-in layout: `format_box` (`box=[x,y,w,h]` or `obox=[…]`), `format_conf`, `format_polygon`, `format_pixels` (coordinates rounded half up), `format_count` ("1 object", "3 objects"), `summarize_array` and `dumps_json` (compact JSON by default).
+
 ## Rules of thumb for prompts
 
 - Start with one short header line that says what the result is and what the coordinates mean.

@@ -36,6 +36,15 @@ from ikomia.dataprocess import (  # pylint: disable=E0611
 )
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.text import (
+    format_box,
+    format_conf,
+    format_count,
+    format_number,
+    format_pixels,
+    format_polygon,
+    select_objects,
+)
 
 _BOX_NOTE = "Boxes are [x, y, width, height] in pixels"
 _ORIENTED_BOX_NOTE = "Boxes are [cx, cy, width, height, angle] in pixels and degrees"
@@ -43,41 +52,6 @@ _MIXED_BOX_NOTE = (
     "Boxes (box) are [x, y, width, height] in pixels, oriented boxes (obox) are [cx, cy, width, height, angle] "
     "in pixels and degrees"
 )
-
-
-def select_objects(objects: Sequence, max_objects: int | None) -> list[tuple[int, Any]]:
-    """
-    Select the objects to describe, with their numbers.
-
-    The number of an object is its 1-based index in ``objects`` and is never reassigned. When there are more than
-    ``max_objects``, the highest-confidence objects are kept (ties: lower index first).
-
-    Args:
-        objects (Sequence): objects with a ``confidence`` attribute, in their original order.
-        max_objects (int | None): maximum number of objects. ``None`` keeps all.
-
-    Returns:
-        list[tuple[int, Any]]: ``(number, object)`` pairs, in ascending number order.
-    """
-    numbered = list(enumerate(objects, start=1))
-    if max_objects is None or len(numbered) <= max_objects:
-        return numbered
-    kept = sorted(numbered, key=lambda item: (-item[1].confidence, item[0]))[:max_objects]
-    return sorted(kept, key=lambda item: item[0])
-
-
-def format_number(number: int, options: LlmFormatOptions) -> str:
-    """
-    Format an object number: ``"#3"``, or ``"#B3"`` with ``options.number_prefix`` set to ``"B"``.
-
-    Args:
-        number (int): 1-based object number (see ``select_objects``).
-        options (LlmFormatOptions): formatting options.
-
-    Returns:
-        str: the formatted number.
-    """
-    return f"#{options.number_prefix}{number}"
 
 
 def summarize_labels(objects: Sequence) -> str:
@@ -94,63 +68,9 @@ def summarize_labels(objects: Sequence) -> str:
     return ", ".join(f"{label} ×{count}" for label, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
-def format_box(box: Sequence[float]) -> str:
-    """
-    Format a box rounded to whole pixels: ``"box=[10,21,100,201]"``.
-
-    A 5-value box is an oriented box ``[cx, cy, width, height, angle]``: ``"obox=[50,60,20,10,30°]"``.
-
-    Args:
-        box (Sequence[float]): box values.
-
-    Returns:
-        str: the formatted box.
-    """
-    if len(box) == 5:
-        *values, angle = box
-        return f"obox=[{','.join(_pixels(v) for v in values)},{_number(angle, 1)}°]"
-    return f"box=[{','.join(_pixels(v) for v in box)}]"
-
-
-def format_conf(confidence: float, decimals: int) -> str:
-    """
-    Format a confidence score: ``"0.92"``.
-
-    Args:
-        confidence (float): score.
-        decimals (int): decimals kept.
-
-    Returns:
-        str: the formatted score.
-    """
-    return f"{confidence:.{decimals}f}"
-
-
 def format_detection_io(obj: CObjectDetectionIO, options: LlmFormatOptions) -> list[LlmContent]:
     """Object detection: header with counts, then one line per object."""
     return _format_objects("Object detection", obj.get_objects(), options)
-
-
-def format_polygon(points: Sequence[tuple[float, float]]) -> str:
-    """
-    Format a closed polygon rounded to whole pixels: ``"polygon=[[10,5],[10,14],[29,14]]"``.
-
-    Points that become identical after rounding, and the closing point, are dropped.
-
-    Args:
-        points (Sequence[tuple[float, float]]): polygon vertices ``(x, y)``.
-
-    Returns:
-        str: the formatted polygon.
-    """
-    rounded: list[tuple[str, str]] = []
-    for x, y in points:
-        point = (_pixels(x), _pixels(y))
-        if not rounded or rounded[-1] != point:
-            rounded.append(point)
-    if len(rounded) > 1 and rounded[0] == rounded[-1]:
-        rounded.pop()
-    return f"polygon=[{','.join(f'[{x},{y}]' for x, y in rounded)}]"
 
 
 def format_instance_segmentation_io(obj: CInstanceSegmentationIO, options: LlmFormatOptions) -> list[LlmContent]:
@@ -177,7 +97,9 @@ def format_keypoints_io(obj: CKeypointsIO, options: LlmFormatOptions) -> list[Ll
     names = obj.get_keypoint_names()
 
     def points(o) -> str:
-        return "".join(f" {_keypoint_name(names, index)}=({_pixels(p.x)},{_pixels(p.y)})" for index, p in o.points)
+        return "".join(
+            f" {_keypoint_name(names, index)}=({format_pixels(p.x)},{format_pixels(p.y)})" for index, p in o.points
+        )
 
     return _format_objects(
         "Keypoints",
@@ -258,18 +180,3 @@ def _keypoint_name(names: Sequence[str], index: int) -> str:
     if 0 <= index < len(names) and names[index]:
         return names[index]
     return f"p{index}"
-
-
-def format_count(n: int, noun: str) -> str:
-    """Count with a plural noun when needed: ``"1 object"``, ``"3 objects"``."""
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
-
-
-def _pixels(value: float) -> str:
-    # Round half up (built-in round() rounds half to even)
-    return str(math.floor(value + 0.5))
-
-
-def _number(value: float, decimals: int) -> str:
-    """Rounded number without trailing zeros: 30.0 -> "30", 12.25 -> "12.2"."""
-    return f"{round(value, decimals):g}"

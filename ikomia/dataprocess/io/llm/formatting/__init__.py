@@ -23,8 +23,9 @@ from ikomia.dataprocess.io.llm.formatting.basic import register_basic
 from ikomia.dataprocess.io.llm.formatting.core import to_llm_content
 from ikomia.dataprocess.io.llm.formatting.defaults import default_registry, llm_formatter
 from ikomia.dataprocess.io.llm.formatting.images import image_to_content, register_images, to_uint8
-from ikomia.dataprocess.io.llm.formatting.objects import format_number, register_objects, select_objects
-from ikomia.dataprocess.io.llm.formatting.other import register_other, summarize_array
+from ikomia.dataprocess.io.llm.formatting.data import register_data
+from ikomia.dataprocess.io.llm.formatting.objects import register_objects
+from ikomia.dataprocess.io.llm.formatting.ocr import register_ocr
 from ikomia.dataprocess.io.llm.formatting.overlay import (
     LlmImageWithResults,
     register_overlay,
@@ -37,6 +38,18 @@ from ikomia.dataprocess.io.llm.formatting.registry import (
     LlmFormatter,
     LlmFormatterRegistry,
 )
+from ikomia.dataprocess.io.llm.formatting.semantic_segmentation import register_semantic_segmentation
+from ikomia.dataprocess.io.llm.formatting.text import (
+    dumps_json,
+    format_box,
+    format_conf,
+    format_count,
+    format_number,
+    format_pixels,
+    format_polygon,
+    select_objects,
+    summarize_array,
+)
 
 __all__ = [
     "LlmContent",
@@ -45,13 +58,21 @@ __all__ = [
     "LlmFormatterRegistry",
     "LlmImageWithResults",
     "default_registry",
+    "dumps_json",
+    "format_box",
+    "format_conf",
+    "format_count",
     "format_number",
+    "format_pixels",
+    "format_polygon",
     "image_to_content",
     "llm_formatter",
     "register_basic",
     "register_images",
     "register_objects",
-    "register_other",
+    "register_data",
+    "register_ocr",
+    "register_semantic_segmentation",
     "register_overlay",
     "render_overlay",
     "select_objects",
