@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import base64
+import dataclasses
 import io
 
 import numpy as np
@@ -25,7 +26,6 @@ from ikomia.dataprocess.io.llm import (
     LlmFormatOptions,
     LlmInputImageContent,
     LlmInputTextContent,
-    default_registry,
     to_llm_content,
     with_overlay,
 )
@@ -226,11 +226,26 @@ def test_list_pairing_not_applied_with_two_images():
     assert np.all(_decode(parts[0]) == GRAY) and np.all(_decode(parts[1]) == GRAY)
 
 
-def test_result_text_uses_active_formatters():
-    registry = default_registry.copy()
-    registry.register(CObjectDetectionIO, lambda obj, options: [LlmInputTextContent(text="custom")])
-    parts = to_llm_content(with_overlay(_image_io(), _detection_io()), registry=registry)
-    assert parts[-1] == LlmInputTextContent(text="custom")
+def test_result_text_uses_overrides():
+    options = LlmFormatOptions(
+        formatters={
+            CObjectDetectionIO: lambda obj, options: [LlmInputTextContent(text=f"custom {format_number(1, options)}")]
+        }
+    )
+    parts = to_llm_content(with_overlay(_image_io(), _detection_io()), options)
+    assert parts[-1] == LlmInputTextContent(text="custom #1")
+    # Several results: the override gets each result's letter
+    parts = to_llm_content(with_overlay(_image_io(), _detection_io(), _detection_io()), options)
+    assert [p.text for p in parts[1:]] == ["custom #A1", "custom #B1"]
+    # Paired in a list
+    parts = to_llm_content([_image_io(), _detection_io()], dataclasses.replace(options, overlay=True))
+    assert parts[-1] == LlmInputTextContent(text="custom #1")
+
+
+def test_overlay_formatter_can_be_replaced_entirely():
+    mine = [LlmInputTextContent(text="mine")]
+    options = LlmFormatOptions(formatters={LlmImageWithResults: lambda obj, options: mine})
+    assert to_llm_content(with_overlay(_image_io(), _detection_io()), options) == mine
 
 
 def test_image_with_results_is_frozen():

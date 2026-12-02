@@ -97,6 +97,7 @@ parts = to_llm_content(seg_io, options)
 | `max_polygon_points` | `64` | maximum points per polygon |
 | `overlay` | `False` | in a list, draw the results on their image (see below) |
 | `number_prefix` | `""` | letters before object numbers, set by overlays with several results |
+| `formatters` | `{}` | formatter overrides for these options only, e.g. `{CObjectDetectionIO: people_only}` (see [Writing a formatter](#writing-a-formatter)) |
 
 To get output close to the one used before these formatters existed (full-resolution PNG images, indented JSON):
 
@@ -163,7 +164,7 @@ def format_my_count(io, options):
 
 ### For one toolkit
 
-{py:meth}`LlmToolkit.formatter <ikomia.utils.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only. The global formatters and other toolkits are not affected, and formatters registered globally later (e.g. by a HUB algorithm loaded afterwards) are still used by the toolkit.
+{py:meth}`LlmToolkit.formatter <ikomia.utils.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only: it adds the formatter to the toolkit's `format_options.formatters` (see [For some calls](#for-some-calls)). The global formatters and other toolkits are not affected, and formatters registered globally later (e.g. by a HUB algorithm loaded afterwards) are still used by the toolkit.
 
 ```python
 from ikomia.dataprocess import CObjectDetectionIO
@@ -179,9 +180,19 @@ def people_only(io, options):
     return [LlmInputTextContent(text=f"{n} people")]
 ```
 
-For a single call, pass a registry: `to_llm_content(obj, registry=my_registry)`, where `my_registry = default_registry.child()` is changed with `my_registry.register(cls, fn)`.
+### For some calls
 
-A child registry holds only its own formatters and reads the others from its parent when an object is formatted, so it sees formatters registered on the parent later. For one class, its own formatter comes first, and returning `None` hands over to the parent's formatter for that class: an override can handle some cases and leave the rest to the default format. `copy()` instead gives a registry's own formatters and parent, without links between the copy and the original.
+Overrides are part of the options: pass them in `LlmFormatOptions.formatters`.
+
+```python
+options = LlmFormatOptions(formatters={CObjectDetectionIO: people_only})
+parts = to_llm_content(det_io, options)
+```
+
+- For each class of the object (most specific first), the override comes before the global formatter. A global formatter for a subclass still wins over an override for its parent class.
+- An override returning `None` hands over to the global formatter of the same class: it can handle some cases and leave the rest to the default format.
+- Options are passed to every formatter, so overrides also apply to objects formatted in turn: with `people_only` above, the text after an overlay of `det_io` is "2 people" too.
+- The global formatters are not changed, and those registered later are used.
 
 ### Handing over to the parent formatter
 
@@ -193,6 +204,20 @@ def format_my_detection(io, options):
     if not io.tracking_enabled:
         return None  # default detection format
     ...
+```
+
+### I/O holding other objects
+
+When your I/O holds images, results or other I/Os, format them with `to_llm_content(child, options)`, passing your options on, so that the overrides they hold apply to the held objects too:
+
+```python
+@llm_formatter(MyInspectionIO)
+def format_inspection(io, options):
+    return [
+        LlmInputTextContent(text=f"Inspection of part {io.part_id}:"),
+        *to_llm_content(with_overlay(io.image, io.defects), options),
+        *to_llm_content(io.measures, dataclasses.replace(options, decimals=3)),
+    ]
 ```
 
 ### Keeping numbers consistent

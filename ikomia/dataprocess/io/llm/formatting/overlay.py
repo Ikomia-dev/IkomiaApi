@@ -25,6 +25,7 @@ object id and the confidence next to the label (``"#1 #0: 0.920000"``) and draws
 """
 
 import dataclasses
+import functools
 import math
 import string
 from collections.abc import Sequence
@@ -145,13 +146,33 @@ def result_options(options: LlmFormatOptions, count: int) -> list[LlmFormatOptio
     return [dataclasses.replace(options, number_prefix=_letters(index)) for index in range(count)]
 
 
-def format_image_with_results(obj: LlmImageWithResults, options: LlmFormatOptions) -> list[LlmContent]:
+def format_image_with_results(
+    obj: LlmImageWithResults, options: LlmFormatOptions, *, registry: LlmFormatterRegistry
+) -> list[LlmContent]:
     """
-    Image with results: the overlaid image only.
+    Image with results: the overlaid image, then the text of each result.
 
-    ``to_llm_content`` appends the text of each result after these parts, using the active formatters, so that a
-    formatter override for a result type applies here too.
+    The results' text comes from ``registry`` with the same options (letters added when there are several
+    results, see :func:`result_options`), so that overrides in ``options.formatters`` for a result type apply here
+    too. :func:`register_overlay` binds ``registry`` to the registry it fills.
     """
+    content = _overlay_image(obj, options)
+    for result, result_opts in zip(obj.results, result_options(options, len(obj.results))):
+        content.extend(registry.format(result, result_opts))
+    return content
+
+
+def register_overlay(registry: LlmFormatterRegistry) -> None:
+    """
+    Register the overlay formatter (``LlmImageWithResults``), formatting the results with ``registry``.
+
+    Args:
+        registry (LlmFormatterRegistry): registry to fill.
+    """
+    registry.register(LlmImageWithResults, functools.partial(format_image_with_results, registry=registry))
+
+
+def _overlay_image(obj: LlmImageWithResults, options: LlmFormatOptions) -> list[LlmContent]:
     if isinstance(obj.image, CImageIO):
         if not obj.image.is_data_available():
             return [LlmInputTextContent(text="Empty image.")]
@@ -160,16 +181,6 @@ def format_image_with_results(obj: LlmImageWithResults, options: LlmFormatOption
             return [LlmInputTextContent(text=summarize_array(obj.image.get_image(), options))]
     original_size = _image_size(obj.image)
     return image_to_content(render_overlay(obj.image, obj.results, options), options, original_size=original_size)
-
-
-def register_overlay(registry: LlmFormatterRegistry) -> None:
-    """
-    Register the overlay formatter (``LlmImageWithResults``).
-
-    Args:
-        registry (LlmFormatterRegistry): registry to fill.
-    """
-    registry.register(LlmImageWithResults, format_image_with_results)
 
 
 @dataclass

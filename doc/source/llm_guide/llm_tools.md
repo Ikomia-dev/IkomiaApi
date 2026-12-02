@@ -95,7 +95,7 @@ A tool runs in the thread that runs the agent loop, one call at a time. A workfl
 
 ## Formatting options
 
-Options and formatters can be set for one toolkit, without changing the others:
+Options and formatters can be set for one toolkit, without changing the others. Formatter overrides are stored in `toolkit.format_options.formatters`:
 
 ```python
 from ikomia.dataprocess import CObjectDetectionIO

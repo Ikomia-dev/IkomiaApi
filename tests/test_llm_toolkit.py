@@ -16,19 +16,22 @@ import argparse
 import json
 import logging
 
+import numpy as np
 from PIL import Image
 
-from ikomia.dataprocess import CObjectDetectionIO
+from ikomia.core import IODataType
+from ikomia.dataprocess import CImageIO, CObjectDetectionIO
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
     LlmFormatOptions,
     LlmFunctionCall,
     LlmFunctionCallOutput,
+    LlmInputImageContent,
     LlmInputTextContent,
-    LlmFormatterRegistry,
     default_registry,
     llm_formatter,
     to_llm_content,
+    with_overlay,
 )
 from ikomia.utils.llm import LlmToolkit
 from ikomia.utils.llmexceptions import LlmError, LlmUnknownToolError
@@ -181,10 +184,9 @@ def test_toolkit_formatter_is_local():
     registered = toolkit.formatter(CObjectDetectionIO)(_people_only)
 
     assert registered is _people_only
-    assert toolkit.formatters.parent is default_registry
-    assert toolkit.formatters.get(CObjectDetectionIO) is _people_only
+    assert toolkit.format_options.formatters[CObjectDetectionIO] is _people_only
     assert default_registry.get(CObjectDetectionIO) is global_formatter
-    assert other.formatters.get(CObjectDetectionIO) is None
+    assert CObjectDetectionIO not in other.format_options.formatters
 
     context = _make_context(("call_1", "detect", {}))
     toolkit.execute_tools(context)
@@ -195,23 +197,32 @@ def test_toolkit_formatter_is_local():
     assert _get_outputs(other_context)["call_1"].output == to_llm_content(_detection_io())
 
 
-def test_toolkit_formatter_decorator_keeps_own_registry():
-    logger.info("===== Test::second toolkit override reuses the toolkit registry =====")
-    toolkit = _detection_toolkit()
+def test_toolkit_formatter_keeps_options_and_previous_overrides():
+    logger.info("===== Test::toolkit overrides are added to its format options =====")
+    options = LlmFormatOptions(max_objects=1)
+    toolkit = _detection_toolkit(format_options=options)
 
     @toolkit.formatter(CObjectDetectionIO)
     def first(io, options):
         return [LlmInputTextContent(text="first")]
 
-    registry = toolkit.formatters
-
     @toolkit.formatter(Image.Image)
     def second(obj, options):
         return [LlmInputTextContent(text="second")]
 
-    assert toolkit.formatters is registry
-    assert registry.get(CObjectDetectionIO) is first
-    assert registry.get(Image.Image) is second
+    assert dict(toolkit.format_options.formatters) == {CObjectDetectionIO: first, Image.Image: second}
+    assert toolkit.format_options.max_objects == 1
+    assert not options.formatters  # options given at creation are not changed
+
+
+def test_toolkit_override_applies_after_overlay():
+    logger.info("===== Test::toolkit override applies to the results' text after an overlay =====")
+    toolkit = LlmToolkit()
+    toolkit.formatter(CObjectDetectionIO)(_people_only)
+    image_io = CImageIO(IODataType.IMAGE, np.zeros((50, 60, 3), dtype=np.uint8))
+    parts = toolkit.format_output(with_overlay(image_io, _detection_io()))
+    assert isinstance(parts[0], LlmInputImageContent)
+    assert parts[-1] == LlmInputTextContent(text="2 people")
 
 
 class _CountIO(CObjectDetectionIO):
@@ -234,24 +245,6 @@ def test_toolkit_sees_global_formatters_registered_later():
     assert toolkit.format_output(_CountIO()) == to_llm_content(CObjectDetectionIO())
 
 
-def test_toolkit_does_not_change_given_registry():
-    logger.info("===== Test::toolkit overrides don't change the registry given at creation =====")
-    shared = default_registry.child()
-    first = _detection_toolkit(formatters=shared)
-    second = _detection_toolkit(formatters=shared)
-    first.formatter(CObjectDetectionIO)(_people_only)
-
-    assert shared.get(CObjectDetectionIO) is None
-    assert first.formatters.parent is shared
-    assert first.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
-    assert second.format_output(_detection_io()) == to_llm_content(_detection_io())
-
-    # Formatters added to the shared registry later reach both toolkits, the override still wins in the first
-    shared.register(CObjectDetectionIO, lambda io, options: [LlmInputTextContent(text="shared")])
-    assert first.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
-    assert second.format_output(_detection_io()) == [LlmInputTextContent(text="shared")]
-
-
 def test_toolkit_override_hands_over_with_none():
     logger.info("===== Test::toolkit override returning None falls back to the global formatter =====")
     toolkit = _detection_toolkit()
@@ -263,13 +256,6 @@ def test_toolkit_override_hands_over_with_none():
 
     assert toolkit.format_output(_detection_io()) == [LlmInputTextContent(text="2 people")]
     assert toolkit.format_output(CObjectDetectionIO()) == to_llm_content(CObjectDetectionIO())
-
-
-def test_toolkit_custom_registry_without_parent():
-    logger.info("===== Test::toolkit with a standalone registry =====")
-    registry = LlmFormatterRegistry({str: lambda obj, options: [LlmInputTextContent(text=obj.upper())]})
-    toolkit = LlmToolkit(formatters=registry)
-    assert toolkit.format_output("hi") == [LlmInputTextContent(text="HI")]
 
 
 def test_format_options_reach_formatters():
@@ -313,7 +299,8 @@ def test_llm_toolkit():
     test_unknown_tool_with_empty_toolkit()
     test_tool_output_goes_through_to_llm_content()
     test_toolkit_formatter_is_local()
-    test_toolkit_formatter_decorator_keeps_own_registry()
+    test_toolkit_formatter_keeps_options_and_previous_overrides()
+    test_toolkit_override_applies_after_overlay()
     test_format_options_reach_formatters()
     test_custom_format_output_wins()
     logger.info("\n✅ All LlmToolkit tests passed!")

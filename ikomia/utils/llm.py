@@ -16,6 +16,7 @@
 The module `utils.llm` provides utilities for LLM-based workflows.
 """
 
+import dataclasses
 import inspect
 import json
 import logging
@@ -30,10 +31,8 @@ from ikomia.core import CWorkflowTaskIO  # pylint: disable=E0611
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
     LlmFormatOptions,
-    LlmFormatterRegistry,
     LlmFunctionCallOutput,
     LlmInputTextContent,
-    default_registry,
     to_llm_content,
 )
 from ikomia.dataprocess.io.llm.formatting import LlmContent, LlmFormatter
@@ -56,27 +55,18 @@ class LlmToolkit:
     Set of functions a LLM can use as tools.
 
     Tool return values are turned into LLM content parts with
-    :py:func:`~ikomia.dataprocess.io.llm.to_llm_content`, using this toolkit's format options and formatters.
+    :py:func:`~ikomia.dataprocess.io.llm.to_llm_content`, using this toolkit's format options (formatter overrides
+    included).
     """
 
-    def __init__(
-        self,
-        format_options: LlmFormatOptions | None = None,
-        formatters: LlmFormatterRegistry | None = None,
-    ):
+    def __init__(self, format_options: LlmFormatOptions | None = None):
         """
         Args:
-            format_options (LlmFormatOptions | None): options used to format tool outputs.
-                Defaults to ``LlmFormatOptions()``.
-            formatters (LlmFormatterRegistry | None): formatters used for tool outputs. Defaults to the global
-                ``default_registry``. The toolkit reads them through its own child registry (see
-                :py:attr:`formatters`), so formatters registered there later are used too, and it never changes
-                them. Use :py:meth:`formatter` to override a formatter for this toolkit only.
+            format_options (LlmFormatOptions | None): options used to format tool outputs, with formatter overrides
+                for this toolkit in ``format_options.formatters``. Defaults to ``LlmFormatOptions()``.
         """
         self.functions: dict[str, Callable] = {}
         self.format_options = format_options if format_options is not None else LlmFormatOptions()
-        self.formatters: LlmFormatterRegistry = (formatters if formatters is not None else default_registry).child()
-        """Formatters of this toolkit: its own overrides, whose parent is the registry given at creation."""
 
     @staticmethod
     def _annotation_to_schema(annotation: Any) -> dict:
@@ -315,7 +305,7 @@ class LlmToolkit:
 
     def format_output(self, output: Any) -> list[LlmContent]:
         """
-        Format a tool's return value with this toolkit's options and formatters.
+        Format a tool's return value with this toolkit's options (formatter overrides included).
 
         Args:
             output (Any): the tool's return value.
@@ -323,15 +313,17 @@ class LlmToolkit:
         Returns:
             list[LlmContent]: text and image content parts.
         """
-        return to_llm_content(output, self.format_options, self.formatters)
+        return to_llm_content(output, self.format_options)
 
     def formatter(self, cls: type) -> Callable[[LlmFormatter], LlmFormatter]:
         """
         Decorator registering a formatter for this toolkit only.
 
-        The override is stored in this toolkit's own registry: the global ``default_registry``, the registry given
-        at creation and other toolkits are not affected. Return ``None`` from the formatter to hand over to the
-        formatter of the parent registry for the same class.
+        The formatter is added to ``format_options.formatters`` (see
+        :py:class:`~ikomia.dataprocess.io.llm.LlmFormatOptions`): the global formatters and other toolkits are not
+        affected, global formatters registered later are still used, and the override also applies to objects
+        formatted in turn (e.g. the results' text after an overlay). Return ``None`` from the formatter to hand
+        over to the global formatter of the same class.
 
         Example::
 
@@ -346,7 +338,13 @@ class LlmToolkit:
         Returns:
             Callable: decorator returning the formatter unchanged.
         """
-        return self.formatters.register(cls)
+
+        def decorator(fn: LlmFormatter) -> LlmFormatter:
+            formatters = {**self.format_options.formatters, cls: fn}
+            self.format_options = dataclasses.replace(self.format_options, formatters=formatters)
+            return fn
+
+        return decorator
 
     @staticmethod
     def _default_format_error(error: Exception) -> list[LlmInputTextContent]:

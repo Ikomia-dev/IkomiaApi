@@ -95,148 +95,126 @@ def test_mro_fallback_for_python_subclass():
     assert to_llm_content(blob) == [LlmInputTextContent(text=blob.to_json(["json_format", "compact"]))]
 
 
+def _with(formatters, **kwargs) -> LlmFormatOptions:
+    return LlmFormatOptions(formatters=formatters, **kwargs)
+
+
 def test_subclass_formatter_wins():
-    registry = default_registry.copy()
-    registry.register(_MyDetectionIO, lambda obj, options: [LlmInputTextContent(text="mine")])
-    assert _text(to_llm_content(_MyDetectionIO(), registry=registry)) == ["mine"]
+    options = _with({_MyDetectionIO: lambda obj, options: [LlmInputTextContent(text="mine")]})
+    assert _text(to_llm_content(_MyDetectionIO(), options)) == ["mine"]
     # The parent class is not affected
-    assert _text(to_llm_content(CObjectDetectionIO(), registry=registry)) != ["mine"]
+    assert _text(to_llm_content(CObjectDetectionIO(), options)) != ["mine"]
 
 
 def test_none_hands_over_to_parent_formatter():
-    registry = default_registry.copy()
     calls = []
 
     def declining(obj, options):
         calls.append(obj)
         return None
 
-    registry.register(_MyDetectionIO, declining)
+    options = _with({_MyDetectionIO: declining, _MyBlobIO: declining})
     det = _MyDetectionIO()
-    assert to_llm_content(det, registry=registry) == [LlmInputTextContent(text="Object detection: no objects.")]
+    assert to_llm_content(det, options) == [LlmInputTextContent(text="Object detection: no objects.")]
     assert calls == [det]
 
-    registry.register(_MyBlobIO, declining)
     blob = _MyBlobIO()
-    assert to_llm_content(blob, registry=registry) == [
-        LlmInputTextContent(text=blob.to_json(["json_format", "compact"]))
-    ]
+    assert to_llm_content(blob, options) == [LlmInputTextContent(text=blob.to_json(["json_format", "compact"]))]
 
 
 def test_no_formatter_raises_type_error():
     registry = LlmFormatterRegistry()
     with pytest.raises(TypeError):
-        to_llm_content(1, registry=registry)
+        registry.format(1, LlmFormatOptions())
 
 
-def test_copy_isolation():
-    copy = default_registry.copy()
-    fn = copy.register(_MyDetectionIO, lambda obj, options: [])
-    assert default_registry.get(_MyDetectionIO) is None
-    assert copy.get(_MyDetectionIO) is fn
-
-    @llm_formatter(_MyDetectionIO)
-    def global_fn(obj, options):
-        return [LlmInputTextContent(text="global")]
-
-    try:
-        assert default_registry.get(_MyDetectionIO) is global_fn
-        assert copy.get(_MyDetectionIO) is fn
-    finally:
-        default_registry.unregister(_MyDetectionIO)
-    assert default_registry.get(_MyDetectionIO) is None
+# --- Overrides in options ---
 
 
-def test_copy_keeps_parent():
-    parent = default_registry.child()
-    registry = LlmFormatterRegistry({int: lambda obj, options: []}, parent=parent)
-    copy = registry.copy()
-    assert copy.parent is parent
-    assert copy.get(int) is registry.get(int)
-    copy.unregister(int)
-    assert registry.get(int) is not None
+def test_override_does_not_change_global_formatters():
+    global_fn = default_registry.get(CObjectDetectionIO)
+    options = _with({CObjectDetectionIO: lambda obj, options: [LlmInputTextContent(text="override")]})
+    assert _text(to_llm_content(_detection_io(), options)) == ["override"]
+    assert default_registry.get(CObjectDetectionIO) is global_fn
+    assert _text(to_llm_content(_detection_io())) != ["override"]
+    # Anything else uses the global formatters
+    assert to_llm_content({"a": 1}, options) == to_llm_content({"a": 1})
 
 
-# --- Child registries ---
-
-
-def test_child_overrides_without_changing_parent():
-    child = default_registry.child()
-    assert child.parent is default_registry
-    assert child.get(CObjectDetectionIO) is None
-    fn = child.register(CObjectDetectionIO, lambda obj, options: [LlmInputTextContent(text="child")])
-
-    assert default_registry.get(CObjectDetectionIO) is not fn
-    assert _text(to_llm_content(_detection_io(), registry=child)) == ["child"]
-    assert _text(to_llm_content(_detection_io())) != ["child"]
-    # Anything else comes from the parent
-    assert to_llm_content({"a": 1}, registry=child) == to_llm_content({"a": 1})
-
-
-def test_child_sees_parent_formatters_registered_later():
-    child = default_registry.child()
-
-    @llm_formatter(_MyDetectionIO)
-    def global_fn(obj, options):
-        return [LlmInputTextContent(text="global")]
-
-    try:
-        assert _text(to_llm_content(_MyDetectionIO(), registry=child)) == ["global"]
-    finally:
-        default_registry.unregister(_MyDetectionIO)
-    assert _text(to_llm_content(_MyDetectionIO(), registry=child)) == ["Object detection: no objects."]
-
-
-def test_child_none_hands_over_to_parent_for_same_class():
-    child = default_registry.child()
+def test_override_none_hands_over_to_global_formatter_of_same_class():
     calls = []
 
-    @child.register(CObjectDetectionIO)
     def declining(obj, options):
         calls.append(obj)
         return None
 
     det = _detection_io()
-    assert to_llm_content(det, registry=child) == to_llm_content(det)
+    assert to_llm_content(det, _with({CObjectDetectionIO: declining})) == to_llm_content(det)
     assert calls == [det]
 
 
-def test_specific_class_wins_over_nearer_layer():
-    child = default_registry.child()
-    child.register(CWorkflowTaskIO, lambda obj, options: [LlmInputTextContent(text="child base")])
-    # The parent's CObjectDetectionIO formatter is more specific than the child's base-class one
-    assert _text(to_llm_content(_detection_io(), registry=child)) != ["child base"]
-    assert _text(to_llm_content(_MyBlobIO(), registry=child)) == ["child base"]
+def test_specific_global_formatter_wins_over_base_class_override():
+    options = _with({CWorkflowTaskIO: lambda obj, options: [LlmInputTextContent(text="base override")]})
+    # The global CObjectDetectionIO formatter is more specific than the CWorkflowTaskIO override
+    assert _text(to_llm_content(_detection_io(), options)) != ["base override"]
+    assert _text(to_llm_content(_MyBlobIO(), options)) == ["base override"]
 
 
-def test_resolve_order_across_layers():
-    parent = LlmFormatterRegistry()
-    child = parent.child()
-    grandchild = child.child()
-    parent_int, parent_obj = parent.register(int, lambda o, opt: []), parent.register(object, lambda o, opt: [])
-    child_int = child.register(int, lambda o, opt: [])
-    grandchild_obj = grandchild.register(object, lambda o, opt: [])
-    assert grandchild.resolve(int) == [child_int, parent_int, grandchild_obj, parent_obj]
+def test_global_formatters_registered_later_are_used_with_overrides():
+    options = _with({int: lambda obj, options: [LlmInputTextContent(text="int")]})
+
+    @llm_formatter(_MyDetectionIO)
+    def global_fn(obj, options):
+        return [LlmInputTextContent(text="global")]
+
+    try:
+        assert _text(to_llm_content(_MyDetectionIO(), options)) == ["global"]
+    finally:
+        default_registry.unregister(_MyDetectionIO)
+    assert default_registry.get(_MyDetectionIO) is None
+    assert _text(to_llm_content(_MyDetectionIO(), options)) == ["Object detection: no objects."]
 
 
-def test_child_specific_formatter_and_unregister():
-    parent = LlmFormatterRegistry()
-    child = parent.child()
-    parent.register(int, lambda obj, options: [LlmInputTextContent(text="parent")])
-    assert child.has_specific_formatter(3)
-    assert not child.has_specific_formatter({"a": 1})
-
-    child.register(int, lambda obj, options: [LlmInputTextContent(text="child")])
-    assert _text(child.format(3, LlmFormatOptions())) == ["child"]
-    child.unregister(int)
-    assert _text(child.format(3, LlmFormatOptions())) == ["parent"]
-    child.unregister(int)  # parent formatter is not removed
-    assert parent.get(int) is not None
+def test_override_makes_items_rich_in_lists():
+    plain = [3, "a"]
+    assert _text(to_llm_content(plain)) == ['[3,"a"]']
+    options = _with({int: lambda obj, options: [LlmInputTextContent(text=f"int {obj}")]})
+    assert _text(to_llm_content(plain, options)) == ["int 3", "a"]
 
 
-def test_parent_must_be_registry():
+def test_overrides_kept_by_replace_and_read_only():
+    fn = lambda obj, options: []  # noqa: E731
+    source = {int: fn}
+    options = _with(source)
+    source[str] = fn
+    assert dict(options.formatters) == {int: fn}  # copied
     with pytest.raises(TypeError):
-        LlmFormatterRegistry(parent={})
+        options.formatters[str] = fn  # read-only
+    assert dataclasses.replace(options, decimals=4).formatters == options.formatters
+    assert options == _with({int: fn})
+    hash(options)  # formatters are not part of the hash
+
+
+@pytest.mark.parametrize("formatters", [{42: lambda obj, options: []}, {int: 42}])
+def test_invalid_overrides(formatters):
+    with pytest.raises(TypeError):
+        LlmFormatOptions(formatters=formatters)
+
+
+def test_resolve_with_overrides():
+    registry = LlmFormatterRegistry()
+    global_int = registry.register(int, lambda o, opt: [])
+    global_obj = registry.register(object, lambda o, opt: [])
+    override_int, override_obj = (lambda o, opt: []), (lambda o, opt: [])
+    overrides = {int: override_int, object: override_obj}
+    assert registry.resolve(int, overrides) == [override_int, global_int, override_obj, global_obj]
+    assert registry.resolve(int) == [global_int, global_obj]
+    assert registry.has_specific_formatter(3)
+    assert LlmFormatterRegistry().has_specific_formatter(3, _with({int: override_int}))
+    assert not LlmFormatterRegistry().has_specific_formatter(3)
+
+
+# --- Registry ---
 
 
 def test_register_as_decorator_returns_function():
@@ -249,6 +227,8 @@ def test_register_as_decorator_returns_function():
     assert callable(format_int)
     assert registry.get(int) is format_int
     assert _text(registry.format(3, LlmFormatOptions())) == ["int 3"]
+    registry.unregister(int)
+    assert registry.get(int) is None
 
 
 def test_register_rejects_non_class():
@@ -275,16 +255,14 @@ def test_resolve_order_and_specific_formatter():
 
 
 def test_formatter_errors_propagate():
-    registry = default_registry.copy()
-
     def broken(obj, options):
         raise ValueError("boom")
 
-    registry.register(CObjectDetectionIO, broken)
+    options = _with({CObjectDetectionIO: broken})
     with pytest.raises(ValueError, match="boom"):
-        to_llm_content(_detection_io(), registry=registry)
+        to_llm_content(_detection_io(), options)
     with pytest.raises(ValueError, match="boom"):
-        to_llm_content([_detection_io(), "caption"], registry=registry)
+        to_llm_content([_detection_io(), "caption"], options)
 
 
 def test_nested_list_in_rich_list_is_formatted_recursively():

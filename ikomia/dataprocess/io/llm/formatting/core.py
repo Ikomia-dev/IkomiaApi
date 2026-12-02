@@ -21,27 +21,18 @@ from typing import Any
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
 from ikomia.dataprocess.io.llm.formatting.basic import dumps_json
 from ikomia.dataprocess.io.llm.formatting.defaults import default_registry
-from ikomia.dataprocess.io.llm.formatting.overlay import (
-    OVERLAY_RESULT_TYPES,
-    LlmImageWithResults,
-    is_overlay_image,
-    result_options,
-    with_overlay,
-)
-from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
+from ikomia.dataprocess.io.llm.formatting.overlay import OVERLAY_RESULT_TYPES, is_overlay_image, with_overlay
+from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions
 
 logger = logging.getLogger(__name__)
 
 
-def to_llm_content(
-    obj: Any,
-    options: LlmFormatOptions | None = None,
-    registry: LlmFormatterRegistry | None = None,
-) -> list[LlmContent]:
+def to_llm_content(obj: Any, options: LlmFormatOptions | None = None) -> list[LlmContent]:
     """
     Turn an object into content parts an LLM accepts.
 
-    The formatter is chosen by the object's class, following its MRO (see :class:`LlmFormatterRegistry`).
+    The formatter is chosen by the object's class, following its MRO: an override from ``options.formatters``
+    first, then the global formatter registered in ``default_registry`` (see :class:`LlmFormatterRegistry`).
     Lists and tuples: if none of their items is "rich" (only strings and plain values), the whole sequence
     becomes one JSON text part. Otherwise each item is formatted and the parts are concatenated.
 
@@ -55,48 +46,38 @@ def to_llm_content(
 
     Args:
         obj (Any): object to format: workflow I/O, image, content part, string or any plain value.
-        options (LlmFormatOptions | None): formatting options. Defaults to ``LlmFormatOptions()``.
-        registry (LlmFormatterRegistry | None): formatters to use. Defaults to the global ``default_registry``.
+        options (LlmFormatOptions | None): formatting options, formatter overrides included. Defaults to
+            ``LlmFormatOptions()``.
 
     Returns:
         list[LlmContent]: text and image content parts.
     """
     if options is None:
         options = LlmFormatOptions()
-    if registry is None:
-        registry = default_registry
-    return _format(obj, options, registry)
+    return _format(obj, options)
 
 
-def _format(obj: Any, options: LlmFormatOptions, registry: LlmFormatterRegistry) -> list[LlmContent]:
+def _format(obj: Any, options: LlmFormatOptions) -> list[LlmContent]:
     if isinstance(obj, (list, tuple)):
-        return _format_sequence(obj, options, registry)
-    content = registry.format(obj, options)
-    if isinstance(obj, LlmImageWithResults):
-        # The overlay formatter gives the image, the results' text comes from the active formatters, with the same
-        # per-result number prefix as the drawing
-        for result, result_opts in zip(obj.results, result_options(options, len(obj.results))):
-            content.extend(_format(result, result_opts, registry))
-    return content
+        return _format_sequence(obj, options)
+    return default_registry.format(obj, options)
 
 
-def _format_sequence(
-    items: Sequence, options: LlmFormatOptions, registry: LlmFormatterRegistry
-) -> list[LlmContent]:
+def _format_sequence(items: Sequence, options: LlmFormatOptions) -> list[LlmContent]:
     if options.overlay:
         items = _pair_overlay(items)
-    if not any(_is_rich(item, registry) for item in items):
+    if not any(_is_rich(item, options) for item in items):
         return [LlmInputTextContent(text=dumps_json(items, options))]
 
     content: list[LlmContent] = []
     for item in items:
-        content.extend(_format(item, options, registry))
+        content.extend(_format(item, options))
     return content
 
 
-def _is_rich(item: Any, registry: LlmFormatterRegistry) -> bool:
+def _is_rich(item: Any, options: LlmFormatOptions) -> bool:
     """An item with its own formatter (strings excepted), so it can't be merged into one JSON block."""
-    return not isinstance(item, str) and registry.has_specific_formatter(item)
+    return not isinstance(item, str) and default_registry.has_specific_formatter(item, options)
 
 
 def _pair_overlay(items: Sequence) -> list:

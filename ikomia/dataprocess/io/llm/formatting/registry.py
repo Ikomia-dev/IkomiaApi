@@ -14,8 +14,9 @@
 
 """Formatter registry and options used to turn objects into LLM content parts."""
 
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal
 
 from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
@@ -59,6 +60,12 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
         number_prefix (str): letters placed before object numbers (``#A1``). Set by overlays with several
             results, one letter per result, so that numbers drawn on the image are unique. Empty by default.
             Custom formatters that number objects should use ``format_number``.
+        formatters (Mapping[type, LlmFormatter]): formatters used instead of the global ones (``default_registry``)
+            for these classes, e.g. ``{CObjectDetectionIO: people_only}``. For each class in the MRO of an object,
+            the override comes before the global formatter, and an override returning ``None`` hands over to the
+            global formatter of the same class. Since options are passed to every formatter, overrides also apply
+            to the objects a formatter formats in turn (e.g. the results' text after an overlay). Stored as a
+            read-only mapping. Empty by default.
     """
 
     json_indent: int | None = None
@@ -74,6 +81,7 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
     max_polygon_points: int = 64
     overlay: bool = False
     number_prefix: str = ""
+    formatters: Mapping[type, "LlmFormatter"] = field(default_factory=lambda: MappingProxyType({}), hash=False)
 
     def __post_init__(self):
         if self.image_format not in ("auto", "jpeg", "png"):
@@ -94,12 +102,19 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             raise ValueError(f"max_polygon_points must be at least 3, got {self.max_polygon_points}")
         if self.number_prefix and not (self.number_prefix.isascii() and self.number_prefix.isalpha()):
             raise ValueError(f"number_prefix must be ASCII letters or empty, got {self.number_prefix!r}")
+        for cls, fn in self.formatters.items():
+            _check_formatter(cls, fn)
+        if not isinstance(self.formatters, MappingProxyType):
+            # Frozen dataclass: the field is set once here, as a read-only copy
+            object.__setattr__(self, "formatters", MappingProxyType(dict(self.formatters)))
 
 
 LlmFormatter = Callable[[Any, LlmFormatOptions], list[LlmContent] | None]
 """
 Formatter signature: ``fn(obj, options) -> list[LlmContent] | None``.
-Returning ``None`` means "not handled here": the formatter of the next class in the MRO is tried.
+Returning ``None`` means "not handled here": the next formatter is tried (see :class:`LlmFormatterRegistry`).
+A formatter for objects holding other objects formats them with ``to_llm_content(child, options)``, passing its
+options on, so that overrides in ``options.formatters`` apply to them too.
 """
 
 
@@ -107,36 +122,21 @@ class LlmFormatterRegistry:
     """
     Formatters keyed by Python class, resolved along the MRO of the object to format.
 
-    The most specific class wins. A formatter returning ``None`` hands over to the next class in the MRO.
+    The most specific class wins. For one class, an override from ``options.formatters`` comes before the
+    registry's formatter. A formatter returning ``None`` hands over to the next one.
 
-    A registry can have a parent (see :meth:`child`): formatters missing from the registry are read from the parent
-    when an object is formatted, so formatters registered on the parent later are used too. Registering on the
-    registry never changes its parent. For one class, the registry's own formatter comes before the parent's, and a
-    formatter returning ``None`` hands over to the parent's formatter for the same class.
+    The global instance is ``default_registry`` (see ``llm_formatter``). To change formatting for some calls
+    only, pass overrides in ``LlmFormatOptions.formatters`` rather than using another registry.
     """
 
-    def __init__(
-        self,
-        formatters: Mapping[type, LlmFormatter] | None = None,
-        *,
-        parent: "LlmFormatterRegistry | None" = None,
-    ):
+    def __init__(self, formatters: Mapping[type, LlmFormatter] | None = None):
         """
         Args:
             formatters (Mapping[type, LlmFormatter] | None): initial formatters.
-            parent (LlmFormatterRegistry | None): registry read for formatters this one doesn't have.
         """
-        if parent is not None and not isinstance(parent, LlmFormatterRegistry):
-            raise TypeError(f"Parent must be an LlmFormatterRegistry, got {parent!r}")
         self._formatters: dict[type, LlmFormatter] = {}
-        self._parent = parent
         for cls, fn in (formatters or {}).items():
             self.register(cls, fn)
-
-    @property
-    def parent(self) -> "LlmFormatterRegistry | None":
-        """LlmFormatterRegistry | None: registry read for formatters this one doesn't have."""
-        return self._parent
 
     def register(self, cls: type, fn: LlmFormatter | None = None):
         """
@@ -156,8 +156,7 @@ class LlmFormatterRegistry:
             raise TypeError(f"Formatter key must be a class, got {cls!r}")
 
         def decorator(func: LlmFormatter) -> LlmFormatter:
-            if not callable(func):
-                raise TypeError(f"Formatter for {cls.__qualname__} must be callable, got {func!r}")
+            _check_formatter(cls, func)
             self._formatters[cls] = func
             return func
 
@@ -167,8 +166,7 @@ class LlmFormatterRegistry:
 
     def unregister(self, cls: type) -> None:
         """
-        Remove the formatter registered for exactly this class in this registry (parents are not changed). Does
-        nothing if there is none.
+        Remove the formatter registered for exactly this class. Does nothing if there is none.
 
         Args:
             cls (type): class to unregister.
@@ -177,7 +175,7 @@ class LlmFormatterRegistry:
 
     def get(self, cls: type) -> LlmFormatter | None:
         """
-        Get the formatter registered for exactly this class in this registry (no MRO or parent lookup).
+        Get the formatter registered for exactly this class (no MRO lookup, overrides not included).
 
         Args:
             cls (type): class to look up.
@@ -187,38 +185,42 @@ class LlmFormatterRegistry:
         """
         return self._formatters.get(cls)
 
-    def resolve(self, cls: type) -> list[LlmFormatter]:
+    def resolve(self, cls: type, overrides: Mapping[type, LlmFormatter] | None = None) -> list[LlmFormatter]:
         """
         Get the formatters that apply to a class, following its MRO, most specific first.
 
-        For one class, this registry's formatter comes before its parents' ones.
+        For one class, the override comes before the registry's formatter.
 
         Args:
             cls (type): class to look up.
+            overrides (Mapping[type, LlmFormatter] | None): formatters used before the registry's ones
+                (``options.formatters``).
 
         Returns:
             list[LlmFormatter]: the applicable formatters.
         """
-        layers = list(self._layers())
+        layers = (overrides, self._formatters) if overrides else (self._formatters,)
         return [layer[c] for c in cls.__mro__ for layer in layers if c in layer]
 
-    def has_specific_formatter(self, obj: Any) -> bool:
+    def has_specific_formatter(self, obj: Any, options: LlmFormatOptions | None = None) -> bool:
         """
-        Tell whether a formatter is registered (here or in a parent) for a class in the MRO of ``obj`` other than
+        Tell whether a formatter (override included) is registered for a class in the MRO of ``obj`` other than
         ``object``.
 
         Args:
             obj (Any): object to check.
+            options (LlmFormatOptions | None): options whose ``formatters`` overrides are taken into account.
 
         Returns:
             bool: True if ``obj`` has a formatter more specific than the generic fallback.
         """
-        layers = list(self._layers())
-        return any(c in layer for c in type(obj).__mro__ if c is not object for layer in layers)
+        overrides = options.formatters if options is not None else {}
+        return any(c in self._formatters or c in overrides for c in type(obj).__mro__ if c is not object)
 
     def format(self, obj: Any, options: LlmFormatOptions) -> list[LlmContent]:
         """
-        Format an object with the first applicable formatter that handles it.
+        Format an object with the first applicable formatter that handles it, overrides from
+        ``options.formatters`` included.
 
         Args:
             obj (Any): object to format.
@@ -228,45 +230,17 @@ class LlmFormatterRegistry:
             list[LlmContent]: the content parts.
 
         Raises:
-            TypeError: if no registered formatter handles the object.
+            TypeError: if no formatter handles the object.
         """
-        for fn in self.resolve(type(obj)):
+        for fn in self.resolve(type(obj), options.formatters):
             result = fn(obj, options)
             if result is not None:
                 return result
         raise TypeError(f"No LLM formatter handles objects of type {type(obj).__qualname__}")
 
-    def copy(self) -> "LlmFormatterRegistry":
-        """
-        Get an independent copy of this registry's own formatters, with the same parent: registering on one doesn't
-        change the other.
 
-        Returns:
-            LlmFormatterRegistry: the copy.
-        """
-        return LlmFormatterRegistry(self._formatters, parent=self._parent)
-
-    def child(self) -> "LlmFormatterRegistry":
-        """
-        Get an empty registry whose parent is this one.
-
-        Formatters registered on the child override this registry's ones for the child only. Formatters registered
-        on this registry later are used by the child too.
-
-        Example::
-
-            registry = default_registry.child()
-            registry.register(CObjectDetectionIO, people_only)
-            to_llm_content(det_io, registry=registry)
-
-        Returns:
-            LlmFormatterRegistry: the child registry.
-        """
-        return LlmFormatterRegistry(parent=self)
-
-    def _layers(self) -> Iterator[dict[type, LlmFormatter]]:
-        """Formatters of this registry, then of its parents, nearest first."""
-        registry: LlmFormatterRegistry | None = self
-        while registry is not None:
-            yield registry._formatters  # pylint: disable=protected-access
-            registry = registry._parent  # pylint: disable=protected-access
+def _check_formatter(cls: Any, fn: Any) -> None:
+    if not isinstance(cls, type):
+        raise TypeError(f"Formatter key must be a class, got {cls!r}")
+    if not callable(fn):
+        raise TypeError(f"Formatter for {cls.__qualname__} must be callable, got {fn!r}")

@@ -8,10 +8,10 @@ Version history of the Ikomia API.
 ___
 **New features**:
 - LLM-friendly formatting of workflow outputs: {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` turns images, detection, instance and semantic segmentation, keypoints, OCR, data dictionaries and arrays into compact text and image content parts (see [Sending workflow outputs to an LLM](../llm_guide/llm_content)).
-- Formatter registry: `@llm_formatter(MyIO)` for custom I/O (HUB algorithms), `LlmFormatterRegistry` for custom sets (`child()` layers overrides on a parent registry, read live), and `LlmToolkit.formatter` to override a formatter for one toolkit.
+- Formatter registry: `@llm_formatter(MyIO)` for custom I/O (HUB algorithms), `LlmFormatOptions(formatters={...})` to override formatters for some calls (overrides also apply to objects formatted in turn, e.g. the text after an overlay), and `LlmToolkit.formatter` to override a formatter for one toolkit.
 - `LlmFormatOptions`: image format, maximum image size, JPEG quality, number of listed objects, confidence decimals, instance outlines as polygons, JSON indentation.
 - Numbered overlays: `with_overlay(image, *results)` and `LlmFormatOptions(overlay=True)` draw results on their image with the same `#n` numbers as the text.
-- `LlmToolkit(format_options=..., formatters=...)` and `LlmToolkit.format_output`.
+- `LlmToolkit(format_options=...)` and `LlmToolkit.format_output`.
 - New documentation section [Using LLMs with workflows](../llm_guide/index): conversation context, tools, agent loop, output formatting and LLM algorithms.
 - `CGraphicsConversion.simplify_polygon` (Douglas-Peucker with a maximum number of points).
 

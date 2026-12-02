@@ -20,25 +20,14 @@ LlmFormatterRegistry
         ~LlmFormatterRegistry.resolve
         ~LlmFormatterRegistry.has_specific_formatter
         ~LlmFormatterRegistry.format
-        ~LlmFormatterRegistry.copy
-        ~LlmFormatterRegistry.child
-
-
-    .. rubric:: Attributes
-    .. autosummary::
-
-        ~LlmFormatterRegistry.parent
 
 
     .. rubric:: Details
 
     .. automethod:: __init__
-    .. automethod:: child
-    .. automethod:: copy
     .. automethod:: format
     .. automethod:: get
     .. automethod:: has_specific_formatter
     .. automethod:: register
     .. automethod:: resolve
     .. automethod:: unregister
-    .. autoproperty:: parent
