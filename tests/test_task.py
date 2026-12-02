@@ -513,6 +513,59 @@ def test_task_is_stopped_in_workflow():
     assert elapsed < 5.0, f"workflow took {elapsed:.1f}s to stop"
 
 
+class _CountingTask(core.CWorkflowTask):
+    """Instant Python task that counts its runs."""
+
+    def __init__(self, name: str):
+        core.CWorkflowTask.__init__(self, name)
+        self.run_count = 0
+
+    def run(self):
+        self.begin_task_run()
+        self.run_count += 1
+        self.end_task_run()
+
+
+def test_workflow_stop_while_idle_does_not_cancel_next_run():
+    logger.warning("===== Test: CWorkflow.stop() while idle does not cancel the next run =====")
+    from ikomia.dataprocess import workflow
+
+    wf = workflow.create("IdleStopTest")
+    counting_task = _CountingTask("counting_task")
+    wf.add_task(task=counting_task)
+
+    wf.stop()
+    assert wf.is_stopped()
+    wf.run()  # used to raise "Workflow stop requested by user"
+    assert counting_task.run_count == 1
+    assert not wf.is_stopped()
+
+
+def test_workflow_stop_skips_pending_tasks():
+    logger.warning("===== Test: CWorkflow.stop() skips the tasks not started yet =====")
+    from ikomia.dataprocess import workflow
+
+    wf = workflow.create("PendingStopTest")
+    polling_task = _PollingTask("polling_task")
+    counting_task = _CountingTask("counting_task")
+    wf.add_task(task=polling_task)
+    wf.add_task(task=counting_task)
+
+    try:
+        with wf.run_in_thread():
+            assert polling_task.started.wait(timeout=5.0), "task did not start"
+            wf.stop()
+    except RuntimeError:
+        pass  # the workflow reports the cancellation
+
+    assert polling_task.stopped_early
+    assert counting_task.run_count == 0, "a task started after the stop request"
+    # The stopped task's own flag is cleared by its next begin_task_run()
+    assert polling_task.is_stopped()
+    polling_task.begin_task_run()
+    assert not polling_task.is_stopped()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--wgisd_dir",
@@ -546,3 +599,5 @@ if __name__ == "__main__":
     if 'all' in running_tests or 'is_stopped' in running_tests:
         test_task_is_stopped()
         test_task_is_stopped_in_workflow()
+        test_workflow_stop_while_idle_does_not_cancel_next_run()
+        test_workflow_stop_skips_pending_tasks()

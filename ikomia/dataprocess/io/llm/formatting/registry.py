@@ -1,0 +1,163 @@
+# Copyright (C) 2021 Ikomia SAS
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Formatter registry and options used to turn objects into LLM content parts."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
+
+LlmContent = LlmInputTextContent | LlmInputImageContent
+"""Content part accepted as LLM input."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class LlmFormatOptions:
+    """
+    Options passed to every formatter.
+
+    Instances are immutable: use ``dataclasses.replace(options, ...)`` to derive a variant.
+
+    Attributes:
+        json_indent (int | None): indentation of JSON text. ``None`` or ``0`` produces compact JSON.
+    """
+
+    json_indent: int | None = 2
+
+
+LlmFormatter = Callable[[Any, LlmFormatOptions], list[LlmContent] | None]
+"""
+Formatter signature: ``fn(obj, options) -> list[LlmContent] | None``.
+Returning ``None`` means "not handled here": the formatter of the next class in the MRO is tried.
+"""
+
+
+class LlmFormatterRegistry:
+    """
+    Formatters keyed by Python class, resolved along the MRO of the object to format.
+
+    The most specific class wins. A formatter returning ``None`` hands over to the next class in the MRO.
+    """
+
+    def __init__(self, formatters: Mapping[type, LlmFormatter] | None = None):
+        """
+        Args:
+            formatters (Mapping[type, LlmFormatter] | None): initial formatters.
+        """
+        self._formatters: dict[type, LlmFormatter] = {}
+        for cls, fn in (formatters or {}).items():
+            self.register(cls, fn)
+
+    def register(self, cls: type, fn: LlmFormatter | None = None):
+        """
+        Register a formatter for a class, replacing any existing one.
+
+        Usable directly (``registry.register(Cls, fn)``) or as a decorator (``@registry.register(Cls)``).
+        In both cases the formatter function is returned.
+
+        Args:
+            cls (type): class handled by the formatter (subclasses included, unless they have their own).
+            fn (LlmFormatter | None): formatter. If omitted, a decorator is returned.
+
+        Raises:
+            TypeError: if ``cls`` is not a class or ``fn`` is not callable.
+        """
+        if not isinstance(cls, type):
+            raise TypeError(f"Formatter key must be a class, got {cls!r}")
+
+        def decorator(func: LlmFormatter) -> LlmFormatter:
+            if not callable(func):
+                raise TypeError(f"Formatter for {cls.__qualname__} must be callable, got {func!r}")
+            self._formatters[cls] = func
+            return func
+
+        if fn is None:
+            return decorator
+        return decorator(fn)
+
+    def unregister(self, cls: type) -> None:
+        """
+        Remove the formatter registered for exactly this class. Does nothing if there is none.
+
+        Args:
+            cls (type): class to unregister.
+        """
+        self._formatters.pop(cls, None)
+
+    def get(self, cls: type) -> LlmFormatter | None:
+        """
+        Get the formatter registered for exactly this class (no MRO lookup).
+
+        Args:
+            cls (type): class to look up.
+
+        Returns:
+            LlmFormatter | None: the formatter, or ``None`` if there is none.
+        """
+        return self._formatters.get(cls)
+
+    def resolve(self, cls: type) -> list[LlmFormatter]:
+        """
+        Get the formatters that apply to a class, following its MRO, most specific first.
+
+        Args:
+            cls (type): class to look up.
+
+        Returns:
+            list[LlmFormatter]: the applicable formatters.
+        """
+        return [self._formatters[c] for c in cls.__mro__ if c in self._formatters]
+
+    def has_specific_formatter(self, obj: Any) -> bool:
+        """
+        Tell whether a formatter is registered for a class in the MRO of ``obj`` other than ``object``.
+
+        Args:
+            obj (Any): object to check.
+
+        Returns:
+            bool: True if ``obj`` has a formatter more specific than the generic fallback.
+        """
+        return any(c in self._formatters for c in type(obj).__mro__ if c is not object)
+
+    def format(self, obj: Any, options: LlmFormatOptions) -> list[LlmContent]:
+        """
+        Format an object with the first applicable formatter that handles it.
+
+        Args:
+            obj (Any): object to format.
+            options (LlmFormatOptions): formatting options.
+
+        Returns:
+            list[LlmContent]: the content parts.
+
+        Raises:
+            TypeError: if no registered formatter handles the object.
+        """
+        for fn in self.resolve(type(obj)):
+            result = fn(obj, options)
+            if result is not None:
+                return result
+        raise TypeError(f"No LLM formatter handles objects of type {type(obj).__qualname__}")
+
+    def copy(self) -> "LlmFormatterRegistry":
+        """
+        Get an independent copy: registering on one doesn't change the other.
+
+        Returns:
+            LlmFormatterRegistry: the copy.
+        """
+        return LlmFormatterRegistry(self._formatters)

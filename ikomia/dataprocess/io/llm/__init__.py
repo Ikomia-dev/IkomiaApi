@@ -31,6 +31,13 @@ from ikomia.dataprocess.io.llm.items import (
     LlmSystemMessage,
     LlmUserMessage,
 )
+from ikomia.dataprocess.io.llm.formatting import (
+    LlmFormatOptions,
+    LlmFormatterRegistry,
+    default_registry,
+    llm_formatter,
+    to_llm_content,
+)
 from ikomia.dataprocess.io.llm.llmcontextIO import LlmContextIO
 from ikomia.dataprocess.io.llm.llmstreamingresponseIO import LlmStreamingResponseIO
 from ikomia.dataprocess.io.llm.stream import (
@@ -66,4 +73,9 @@ __all__ = [
     "LlmReasoningSummaryPartAddedEvent",
     "LlmReasoningSummaryTextDeltaEvent",
     "LlmFunctionCallArgumentsDeltaEvent",
+    "LlmFormatOptions",
+    "LlmFormatterRegistry",
+    "default_registry",
+    "llm_formatter",
+    "to_llm_content",
 ]
