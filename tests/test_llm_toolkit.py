@@ -221,7 +221,7 @@ def test_format_options_reach_formatters():
 
     assert _get_outputs(context)["call_1"].output == to_llm_content(_detection_io(), options)
     assert "… 2 more objects not listed" in _get_outputs(context)["call_1"].output[0].text
-    assert toolkit.format_output({"a": 1}) == [LlmInputTextContent(text='{"a": 1}')]
+    assert toolkit.format_output({"a": 1}) == [LlmInputTextContent(text='{"a":1}')]
 
 
 def test_custom_format_output_wins():

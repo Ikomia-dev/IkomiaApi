@@ -21,8 +21,8 @@ from PIL import Image
 
 from ikomia.core import IODataType
 from ikomia.dataprocess import CBlobMeasureIO, CImageIO, CObjectDetectionIO
-from ikomia.dataprocess.io import DataDictIO
 from ikomia.dataprocess.io.llm import (
+    LlmContextIO,
     LlmFormatOptions,
     LlmFormatterRegistry,
     LlmInputImageContent,
@@ -39,12 +39,6 @@ logger = logging.getLogger(__name__)
 def _image_array(width: int = 8, height: int = 6) -> np.ndarray:
     rng = np.random.default_rng(0)
     return rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
-
-
-def _data_dict_io(data: dict) -> DataDictIO:
-    io = DataDictIO()
-    io.data = data
-    return io
 
 
 def _detection_io() -> CObjectDetectionIO:
@@ -84,8 +78,10 @@ def test_pil_image_becomes_image_part():
 
 
 def test_python_io_uses_its_own_to_json():
-    io = _data_dict_io({"a": [1, 2], "b": "é"})
-    assert to_llm_content(io) == [LlmInputTextContent(text=io.to_json(["json_format", "indented"]))]
+    # LlmContextIO has no specific formatter: its own to_json is used
+    context = LlmContextIO()
+    context.add_message("user", "hello")
+    assert to_llm_content(context) == [LlmInputTextContent(text=context.to_json(["json_format", "compact"]))]
 
 
 def test_mro_fallback_for_python_subclass():
@@ -96,7 +92,7 @@ def test_mro_fallback_for_python_subclass():
     assert to_llm_content(det) == to_llm_content(plain)  # parent class formatter
 
     blob = _MyBlobIO()
-    assert to_llm_content(blob) == [LlmInputTextContent(text=blob.to_json(["json_format", "indented"]))]
+    assert to_llm_content(blob) == [LlmInputTextContent(text=blob.to_json(["json_format", "compact"]))]
 
 
 def test_subclass_formatter_wins():
@@ -123,7 +119,7 @@ def test_none_hands_over_to_parent_formatter():
     registry.register(_MyBlobIO, declining)
     blob = _MyBlobIO()
     assert to_llm_content(blob, registry=registry) == [
-        LlmInputTextContent(text=blob.to_json(["json_format", "indented"]))
+        LlmInputTextContent(text=blob.to_json(["json_format", "compact"]))
     ]
 
 
@@ -209,20 +205,27 @@ def test_nested_list_in_rich_list_is_formatted_recursively():
         LlmInputTextContent,
     ]
     assert parts[2].text == "a"
-    assert parts[3].text == "[\n  1,\n  2\n]"
+    assert parts[3].text == "[1,2]"
 
 
 def test_options_reach_formatters():
-    compact = LlmFormatOptions(json_indent=None)
-    assert _text(to_llm_content({"a": [1, 2]}, compact)) == ['{"a": [1, 2]}']
+    indented = LlmFormatOptions(json_indent=2)
+    assert _text(to_llm_content({"a": [1, 2]}, indented)) == ['{\n  "a": [\n    1,\n    2\n  ]\n}']
     blob = CBlobMeasureIO()
-    assert _text(to_llm_content(blob, compact)) == [blob.to_json(["json_format", "compact"])]
+    assert _text(to_llm_content(blob, indented)) == [blob.to_json(["json_format", "indented"])]
     assert "#1 person 0.9 " in to_llm_content(_detection_io(), LlmFormatOptions(decimals=1))[0].text
 
 
 def test_options_are_frozen():
     options = LlmFormatOptions()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        options.json_indent = None
-    assert dataclasses.replace(options, json_indent=None).json_indent is None
-    assert options.json_indent == 2
+        options.json_indent = 2
+    assert dataclasses.replace(options, json_indent=2).json_indent == 2
+    assert options.json_indent is None
+
+
+def test_compact_json_by_default():
+    assert _text(to_llm_content({"a": [1, 2], "b": "é"})) == ['{"a":[1,2],"b":"é"}']
+    blob = CBlobMeasureIO()
+    assert _text(to_llm_content(blob)) == [blob.to_json(["json_format", "compact"])]
+    assert _text(to_llm_content({"a": 1}, LlmFormatOptions(json_indent=0))) == ['{"a":1}']

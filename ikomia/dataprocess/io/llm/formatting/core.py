@@ -35,6 +35,9 @@ def to_llm_content(
     Lists and tuples: if none of their items is "rich" (only strings and plain values), the whole sequence
     becomes one JSON text part. Otherwise each item is formatted and the parts are concatenated.
 
+    ``TextStreamIO`` is not read, since reading may block until the producer closes the stream: read the stream
+    and pass the text instead.
+
     Args:
         obj (Any): object to format: workflow I/O, image, content part, string or any plain value.
         options (LlmFormatOptions | None): formatting options. Defaults to ``LlmFormatOptions()``.

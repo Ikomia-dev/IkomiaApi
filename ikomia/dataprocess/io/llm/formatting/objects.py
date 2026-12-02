@@ -195,7 +195,7 @@ def _format_objects(
         return [LlmInputTextContent(text=f"{title}: no objects.")]
 
     selected = select_objects(objects, options.max_objects)
-    lines = [f"{title}: {_count(len(objects), 'object')} ({summarize_labels(objects)}). "
+    lines = [f"{title}: {format_count(len(objects), 'object')} ({summarize_labels(objects)}). "
              f"{_box_note(objects)}{header_suffix}."]
     for number, o in selected:
         line = f"#{number} {_label(o)} {format_conf(o.confidence, options.decimals)} {format_box(o.box)}"
@@ -205,7 +205,7 @@ def _format_objects(
 
     hidden = len(objects) - len(selected)
     if hidden:
-        lines.append(f"… {_count(hidden, 'more object')} not listed (lowest confidence).")
+        lines.append(f"… {format_count(hidden, 'more object')} not listed (lowest confidence).")
     return [LlmInputTextContent(text="\n".join(lines))]
 
 
@@ -243,7 +243,8 @@ def _keypoint_name(names: Sequence[str], index: int) -> str:
     return f"p{index}"
 
 
-def _count(n: int, noun: str) -> str:
+def format_count(n: int, noun: str) -> str:
+    """Count with a plural noun when needed: ``"1 object"``, ``"3 objects"``."""
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 

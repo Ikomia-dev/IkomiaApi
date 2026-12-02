@@ -24,6 +24,7 @@ from ikomia.dataprocess.io.llm.formatting.core import to_llm_content
 from ikomia.dataprocess.io.llm.formatting.defaults import default_registry, llm_formatter
 from ikomia.dataprocess.io.llm.formatting.images import image_to_content, register_images
 from ikomia.dataprocess.io.llm.formatting.objects import register_objects, select_objects
+from ikomia.dataprocess.io.llm.formatting.other import register_other, summarize_array
 from ikomia.dataprocess.io.llm.formatting.registry import (
     LlmContent,
     LlmFormatOptions,
@@ -42,6 +43,8 @@ __all__ = [
     "register_basic",
     "register_images",
     "register_objects",
+    "register_other",
     "select_objects",
+    "summarize_array",
     "to_llm_content",
 ]

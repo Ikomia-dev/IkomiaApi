@@ -23,6 +23,7 @@ from PIL import Image
 from ikomia.core import IODataType  # pylint: disable=E0611
 from ikomia.dataprocess import CImageIO  # pylint: disable=E0611
 from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
+from ikomia.dataprocess.io.llm.formatting.other import summarize_array
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
 
 # Modes kept as they are: anything else is converted to RGB, or RGBA if it has transparency
@@ -129,10 +130,10 @@ def format_pil_image(obj: Image.Image, options: LlmFormatOptions) -> list[LlmCon
     return image_to_content(obj, options)
 
 
-def format_array(obj: np.ndarray, options: LlmFormatOptions) -> list[LlmContent] | None:
-    """Image-like array (see :func:`is_image_array`): the image. Other arrays are not handled here."""
+def format_array(obj: np.ndarray, options: LlmFormatOptions) -> list[LlmContent]:
+    """Image-like array (see :func:`is_image_array`): the image. Other arrays: a short text summary."""
     if not is_image_array(obj):
-        return None
+        return [LlmInputTextContent(text=summarize_array(obj, options))]
     return image_to_content(_array_to_image(obj), options)
 
 

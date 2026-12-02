@@ -14,7 +14,6 @@
 
 import base64
 import io
-import json
 
 import numpy as np
 import pytest
@@ -194,7 +193,7 @@ def test_other_arrays_are_not_images(array):
     parts = to_llm_content(array)
     assert len(parts) == 1
     assert isinstance(parts[0], LlmInputTextContent)
-    assert parts[0].text == json.dumps(array, ensure_ascii=False, indent=2, default=repr)
+    assert parts[0].text.startswith("Array ")
 
 
 def test_jpeg_much_smaller_than_png():

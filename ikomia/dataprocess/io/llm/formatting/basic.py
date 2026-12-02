@@ -46,6 +46,7 @@ def format_object(obj: Any, options: LlmFormatOptions) -> list[LlmContent]:
 def dumps_json(obj: Any, options: LlmFormatOptions) -> str:
     """
     Serialize to JSON with the indentation from the options, ``repr`` for non-serializable values.
+    Compact JSON (``json_indent`` ``None`` or ``0``) has no spaces after separators.
 
     Args:
         obj (Any): value to serialize.
@@ -54,7 +55,9 @@ def dumps_json(obj: Any, options: LlmFormatOptions) -> str:
     Returns:
         str: JSON text.
     """
-    return json.dumps(obj, ensure_ascii=False, indent=options.json_indent, default=repr)
+    if options.json_indent:
+        return json.dumps(obj, ensure_ascii=False, indent=options.json_indent, default=repr)
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=repr)
 
 
 def register_basic(registry: LlmFormatterRegistry) -> None:

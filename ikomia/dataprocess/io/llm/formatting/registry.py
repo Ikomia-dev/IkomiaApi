@@ -32,7 +32,8 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
     Instances are immutable: use ``dataclasses.replace(options, ...)`` to derive a variant.
 
     Attributes:
-        json_indent (int | None): indentation of JSON text. ``None`` or ``0`` produces compact JSON.
+        json_indent (int | None): indentation of JSON text. ``None`` or ``0`` (default) produces compact JSON,
+            which takes fewer tokens.
         image_format (Literal["auto", "jpeg", "png"]): image encoding. ``"auto"`` uses PNG for lossless content
             (binary and label images, images with transparency, 1-bit and palette images) and JPEG otherwise.
         image_max_side (int | None): images whose longest side is larger are downscaled to this size, keeping
@@ -43,6 +44,8 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
         max_objects (int | None): objects listed per result I/O (detection, segmentation, keypoints). When there
             are more, the highest-confidence ones are listed, keeping their original numbers. ``None`` lists all.
         decimals (int): decimals of confidence scores.
+        min_coverage (float): semantic segmentation classes covering a smaller share of the image (0–1) are left
+            out. Default 0.001 (0.1%).
         include_masks (bool): add the outline of each instance segmentation object, as a polygon in pixels
             (largest contour only, holes left out), simplified with the Douglas-Peucker algorithm
             (``CGraphicsConversion.simplify_polygon``).
@@ -52,13 +55,14 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             it is raised until the polygon fits (the most significant vertices are kept).
     """
 
-    json_indent: int | None = 2
+    json_indent: int | None = None
     image_format: Literal["auto", "jpeg", "png"] = "auto"
     image_max_side: int | None = 1568
     jpeg_quality: int = 85
     image_size_note: bool = True
     max_objects: int | None = 100
     decimals: int = 2
+    min_coverage: float = 0.001
     include_masks: bool = False
     polygon_tolerance: float = 0.01
     max_polygon_points: int = 64
@@ -74,6 +78,8 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             raise ValueError(f"max_objects must be at least 0 or None, got {self.max_objects}")
         if self.decimals < 0:
             raise ValueError(f"decimals must be at least 0, got {self.decimals}")
+        if not 0 <= self.min_coverage <= 1:
+            raise ValueError(f"min_coverage must be between 0 and 1, got {self.min_coverage}")
         if self.polygon_tolerance < 0:
             raise ValueError(f"polygon_tolerance must be at least 0, got {self.polygon_tolerance}")
         if self.max_polygon_points < 3:
