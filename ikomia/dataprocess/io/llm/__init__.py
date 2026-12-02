@@ -37,6 +37,7 @@ from ikomia.dataprocess.io.llm.formatting import (
     default_registry,
     llm_formatter,
     to_llm_content,
+    with_overlay,
 )
 from ikomia.dataprocess.io.llm.llmcontextIO import LlmContextIO
 from ikomia.dataprocess.io.llm.llmstreamingresponseIO import LlmStreamingResponseIO
@@ -78,4 +79,5 @@ __all__ = [
     "default_registry",
     "llm_formatter",
     "to_llm_content",
+    "with_overlay",
 ]

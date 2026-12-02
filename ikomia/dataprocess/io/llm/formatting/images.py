@@ -17,6 +17,7 @@
 from base64 import b64encode
 from io import BytesIO
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -30,9 +31,17 @@ from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatO
 _KEPT_MODES = {"RGB", "RGBA", "L", "1"}
 # Modes encoded losslessly under image_format="auto" (checked on the original mode)
 _LOSSLESS_MODES = {"1", "P"}
+# Modes resized with OpenCV (uint8 arrays), others with Pillow
+_CV_MODES = {"L", "RGB", "RGBA"}
 
 
-def image_to_content(image: Image.Image, options: LlmFormatOptions, *, lossless: bool = False) -> list[LlmContent]:
+def image_to_content(
+    image: Image.Image,
+    options: LlmFormatOptions,
+    *,
+    lossless: bool = False,
+    original_size: tuple[int, int] | None = None,
+) -> list[LlmContent]:
     """
     Encode an image as a data URL content part, downscaled and compressed according to the options.
 
@@ -42,22 +51,21 @@ def image_to_content(image: Image.Image, options: LlmFormatOptions, *, lossless:
             ``image_size_note``).
         lossless (bool): content whose pixel values must be kept (masks, label images): PNG is used under
             ``image_format="auto"`` and downscaling doesn't interpolate.
+        original_size (tuple[int, int] | None): size of the source image when ``image`` was already downscaled by
+            the caller (e.g. to draw on it), so that the size note gives the true original size.
 
     Returns:
         list[LlmContent]: the image part, followed by a text part giving the original and sent sizes if the image
         was downscaled and ``options.image_size_note`` is set.
     """
     original_mode = image.mode
-    original_size = image.size
+    if original_size is None:
+        original_size = image.size
 
     if image.mode not in _KEPT_MODES:
         image = image.convert("RGBA" if image.has_transparency_data else "RGB")
 
-    max_side = options.image_max_side
-    if max_side is not None and max(image.size) > max_side:
-        image = image.copy()
-        # Interpolation would create values that don't exist in masks and label images
-        image.thumbnail((max_side, max_side), Image.Resampling.NEAREST if lossless else Image.Resampling.LANCZOS)
+    image = downscale_image(image, options.image_max_side, lossless=lossless)
 
     image_format = options.image_format
     if image_format == "auto":
@@ -81,6 +89,77 @@ def image_to_content(image: Image.Image, options: LlmFormatOptions, *, lossless:
         (w0, h0), (w1, h1) = original_size, image.size
         parts.append(LlmInputTextContent(text=f"Image {w0}×{h0}, sent at {w1}×{h1}."))
     return parts
+
+
+def downscaled_size(size: tuple[int, int], max_side: int | None) -> tuple[int, int]:
+    """
+    Size of an image downscaled so that its longest side is at most ``max_side``, keeping the aspect ratio.
+
+    Args:
+        size (tuple[int, int]): ``(width, height)``.
+        max_side (int | None): maximum side, ``None`` for no limit. Images are never upscaled.
+
+    Returns:
+        tuple[int, int]: the new ``(width, height)``, ``size`` itself if no downscaling is needed.
+    """
+    width, height = size
+    if max_side is None or max(width, height) <= max_side:
+        return size
+    scale = max_side / max(width, height)
+    return (max(1, round(width * scale)), max(1, round(height * scale)))
+
+
+def downscale_array(array: np.ndarray, max_side: int | None, *, lossless: bool = False) -> np.ndarray:
+    """
+    Downscale an image array (``uint8``, 2-D or 3-D) with OpenCV so that its longest side is at most ``max_side``.
+
+    ``INTER_AREA`` is used: the usual choice for shrinking, fast and without aliasing. Lossless content (masks,
+    label images) uses ``INTER_NEAREST``, since interpolation would create values that don't exist in the source.
+
+    Args:
+        array (numpy.ndarray): image array. It is not modified.
+        max_side (int | None): maximum side, ``None`` for no limit. Images are never upscaled.
+        lossless (bool): keep pixel values (nearest neighbour).
+
+    Returns:
+        numpy.ndarray: the downscaled array, ``array`` itself if no downscaling is needed.
+    """
+    size = (array.shape[1], array.shape[0])
+    new_size = downscaled_size(size, max_side)
+    if new_size == size:
+        return array
+    # pylint cannot introspect the cv2 extension module
+    # pylint: disable=no-member
+    interpolation = cv2.INTER_NEAREST if lossless else cv2.INTER_AREA
+    resized = cv2.resize(np.ascontiguousarray(array), new_size, interpolation=interpolation)
+    # pylint: enable=no-member
+    if array.ndim == 3 and resized.ndim == 2:
+        resized = resized[:, :, np.newaxis]  # OpenCV drops a single channel axis
+    return resized
+
+
+def downscale_image(image: Image.Image, max_side: int | None, *, lossless: bool = False) -> Image.Image:
+    """
+    Downscale a PIL image with OpenCV (see :func:`downscale_array`), keeping its mode.
+
+    Modes OpenCV can't process as ``uint8`` arrays (1-bit, palette, 16-bit, float…) are resized by Pillow, with
+    nearest neighbour for 1-bit and palette images.
+
+    Args:
+        image (PIL.Image.Image): image. It is not modified.
+        max_side (int | None): maximum side, ``None`` for no limit. Images are never upscaled.
+        lossless (bool): keep pixel values (nearest neighbour).
+
+    Returns:
+        PIL.Image.Image: the downscaled image, ``image`` itself if no downscaling is needed.
+    """
+    new_size = downscaled_size(image.size, max_side)
+    if new_size == image.size:
+        return image
+    if image.mode in _CV_MODES:
+        return Image.fromarray(downscale_array(np.asarray(image), max_side, lossless=lossless))
+    nearest = lossless or image.mode in _LOSSLESS_MODES
+    return image.resize(new_size, Image.Resampling.NEAREST if nearest else Image.Resampling.LANCZOS)
 
 
 def _to_jpeg_mode(image: Image.Image) -> Image.Image:
@@ -111,6 +190,13 @@ def is_image_array(array: np.ndarray) -> bool:
     )
 
 
+def _array_to_content(array: np.ndarray, options: LlmFormatOptions, *, lossless: bool = False) -> list[LlmContent]:
+    """Downscale the array first, so that no full-size PIL copy is made."""
+    original_size = (array.shape[1], array.shape[0])
+    small = downscale_array(array, options.image_max_side, lossless=lossless)
+    return image_to_content(_array_to_image(small), options, lossless=lossless, original_size=original_size)
+
+
 def _array_to_image(array: np.ndarray) -> Image.Image:
     if array.ndim == 3 and array.shape[2] == 1:
         array = array[:, :, 0]
@@ -122,7 +208,7 @@ def format_image_io(obj: CImageIO, options: LlmFormatOptions) -> list[LlmContent
     if not obj.is_data_available():
         return [LlmInputTextContent(text="Empty image.")]
     lossless = obj.data_type in (IODataType.IMAGE_BINARY, IODataType.IMAGE_LABEL)
-    return image_to_content(_array_to_image(obj.get_image()), options, lossless=lossless)
+    return _array_to_content(obj.get_image(), options, lossless=lossless)
 
 
 def format_pil_image(obj: Image.Image, options: LlmFormatOptions) -> list[LlmContent]:
@@ -134,7 +220,7 @@ def format_array(obj: np.ndarray, options: LlmFormatOptions) -> list[LlmContent]
     """Image-like array (see :func:`is_image_array`): the image. Other arrays: a short text summary."""
     if not is_image_array(obj):
         return [LlmInputTextContent(text=summarize_array(obj, options))]
-    return image_to_content(_array_to_image(obj), options)
+    return _array_to_content(obj, options)
 
 
 def register_images(registry: LlmFormatterRegistry) -> None:

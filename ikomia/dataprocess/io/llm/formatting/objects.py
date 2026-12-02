@@ -16,7 +16,9 @@
 Formatters for object results: detection, instance segmentation and keypoints.
 
 Each object is numbered ``#n``, its 1-based index in ``get_objects()``. Text, overlays and crops use the same
-numbers, so an LLM answer like "object #3" maps back to the object. Coordinates are in original image pixels.
+numbers, so an LLM answer like "object #3" maps back to the object. When an overlay draws several results, each
+result gets a letter (``#A1``, ``#B1``, see ``LlmFormatOptions.number_prefix``). Coordinates are in original image
+pixels.
 """
 
 import math
@@ -62,6 +64,20 @@ def select_objects(objects: Sequence, max_objects: int | None) -> list[tuple[int
         return numbered
     kept = sorted(numbered, key=lambda item: (-item[1].confidence, item[0]))[:max_objects]
     return sorted(kept, key=lambda item: item[0])
+
+
+def format_number(number: int, options: LlmFormatOptions) -> str:
+    """
+    Format an object number: ``"#3"``, or ``"#B3"`` with ``options.number_prefix`` set to ``"B"``.
+
+    Args:
+        number (int): 1-based object number (see ``select_objects``).
+        options (LlmFormatOptions): formatting options.
+
+    Returns:
+        str: the formatted number.
+    """
+    return f"#{options.number_prefix}{number}"
 
 
 def summarize_labels(objects: Sequence) -> str:
@@ -198,7 +214,8 @@ def _format_objects(
     lines = [f"{title}: {format_count(len(objects), 'object')} ({summarize_labels(objects)}). "
              f"{_box_note(objects)}{header_suffix}."]
     for number, o in selected:
-        line = f"#{number} {_label(o)} {format_conf(o.confidence, options.decimals)} {format_box(o.box)}"
+        line = (f"{format_number(number, options)} {_label(o)} {format_conf(o.confidence, options.decimals)} "
+                f"{format_box(o.box)}")
         if line_suffix is not None:
             line += line_suffix(o)
         lines.append(line)

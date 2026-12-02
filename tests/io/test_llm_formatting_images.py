@@ -28,6 +28,7 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
 )
 from ikomia.dataprocess.io.llm.formatting import image_to_content
+from ikomia.dataprocess.io.llm.formatting.images import downscale_array, downscale_image, downscaled_size
 
 PNG = LlmFormatOptions(image_format="png")
 
@@ -210,3 +211,43 @@ def test_jpeg_much_smaller_than_png():
 def test_invalid_options(kwargs):
     with pytest.raises(ValueError):
         LlmFormatOptions(**kwargs)
+
+
+# --- OpenCV downscaling ---
+
+
+@pytest.mark.parametrize(
+    "size, max_side, expected",
+    [
+        ((4000, 3000), 1568, (1568, 1176)),
+        ((3840, 2160), 1568, (1568, 882)),
+        ((100, 5000), 1000, (20, 1000)),
+        ((5000, 1), 1000, (1000, 1)),  # never below 1 pixel
+        ((800, 600), 1568, (800, 600)),
+        ((4000, 3000), None, (4000, 3000)),
+    ],
+)
+def test_downscaled_size(size, max_side, expected):
+    assert downscaled_size(size, max_side) == expected
+
+
+@pytest.mark.parametrize("shape", [(400, 600), (400, 600, 1), (400, 600, 3), (400, 600, 4)])
+def test_downscale_array_keeps_channels(shape):
+    array = np.zeros(shape, dtype=np.uint8)
+    small = downscale_array(array, 300)
+    assert small.shape == (200, 300) + shape[2:]
+    assert downscale_array(array, 600) is array  # no copy when nothing to do
+
+
+def test_downscale_array_lossless_keeps_values():
+    labels = np.zeros((1000, 1000), dtype=np.uint8)
+    labels[::2, :] = 7  # thin stripes: INTER_AREA would average them to 3 or 4
+    assert set(np.unique(downscale_array(labels, 500, lossless=True))) <= {0, 7}
+    assert not set(np.unique(downscale_array(labels, 500))) <= {0, 7}
+
+
+@pytest.mark.parametrize("mode", ["L", "RGB", "RGBA", "1", "P", "I;16"])
+def test_downscale_image_keeps_mode(mode):
+    image = Image.new(mode, (800, 400))
+    small = downscale_image(image, 200)
+    assert small.mode == mode and small.size == (200, 100)

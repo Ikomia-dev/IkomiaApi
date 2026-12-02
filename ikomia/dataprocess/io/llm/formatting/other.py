@@ -22,7 +22,13 @@ from ikomia.dataprocess import CSemanticSegmentationIO, CTextIO  # pylint: disab
 from ikomia.dataprocess.io import DataDictIO
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
 from ikomia.dataprocess.io.llm.formatting.basic import dumps_json
-from ikomia.dataprocess.io.llm.formatting.objects import format_box, format_conf, format_count, select_objects
+from ikomia.dataprocess.io.llm.formatting.objects import (
+    format_box,
+    format_conf,
+    format_count,
+    format_number,
+    select_objects,
+)
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
 
 # Arrays with at most this many elements are listed in full, larger ones are summarized
@@ -47,8 +53,8 @@ def format_text_io(obj: CTextIO, options: LlmFormatOptions) -> list[LlmContent]:
     selected = select_objects(fields, options.max_objects)
     for number, field in selected:
         lines.append(
-            f"#{number} {json.dumps(field.text, ensure_ascii=False)} {format_conf(field.confidence, options.decimals)} "
-            f"{format_box(_bounding_box(field.polygon))}"
+            f"{format_number(number, options)} {json.dumps(field.text, ensure_ascii=False)} "
+            f"{format_conf(field.confidence, options.decimals)} {format_box(_bounding_box(field.polygon))}"
         )
 
     hidden = len(fields) - len(selected)

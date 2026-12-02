@@ -53,6 +53,11 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             the object size (square root of its mask area). 0.01 keeps the outline within 1% of the object size.
         max_polygon_points (int): maximum points per polygon, at least 3. When the tolerance needs more points,
             it is raised until the polygon fits (the most significant vertices are kept).
+        overlay (bool): in a list holding exactly one image and result I/Os (detection, segmentation, keypoints,
+            OCR), draw the results' numbers on the image (see ``with_overlay``). Off by default.
+        number_prefix (str): letters placed before object numbers (``#A1``). Set by overlays with several
+            results, one letter per result, so that numbers drawn on the image are unique. Empty by default.
+            Custom formatters that number objects should use ``format_number``.
     """
 
     json_indent: int | None = None
@@ -66,6 +71,8 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
     include_masks: bool = False
     polygon_tolerance: float = 0.01
     max_polygon_points: int = 64
+    overlay: bool = False
+    number_prefix: str = ""
 
     def __post_init__(self):
         if self.image_format not in ("auto", "jpeg", "png"):
@@ -84,6 +91,8 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             raise ValueError(f"polygon_tolerance must be at least 0, got {self.polygon_tolerance}")
         if self.max_polygon_points < 3:
             raise ValueError(f"max_polygon_points must be at least 3, got {self.max_polygon_points}")
+        if self.number_prefix and not (self.number_prefix.isascii() and self.number_prefix.isalpha()):
+            raise ValueError(f"number_prefix must be ASCII letters or empty, got {self.number_prefix!r}")
 
 
 LlmFormatter = Callable[[Any, LlmFormatOptions], list[LlmContent] | None]
