@@ -13,6 +13,7 @@ the C capital letter.
     ikomia.utils.pyqtutils
     ikomia.utils.qtconversion
     ikomia.utils.displayIO
+    ikomia.utils.llm
 
 
 .. rubric:: Core module
@@ -31,6 +32,8 @@ the C capital letter.
     ikomia.dataprocess.registry
     ikomia.dataprocess.workflow
     ikomia.dataprocess.datadictIO
+    ikomia.dataprocess.io.llm
+    ikomia.dataprocess.io.llm.formatting
 
 
 .. rubric:: DNN module

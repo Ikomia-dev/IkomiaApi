@@ -41,8 +41,9 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
         jpeg_quality (int): JPEG quality, from 1 to 95.
         image_size_note (bool): add a text part giving the original and sent sizes when an image is downscaled.
             Coordinates in other outputs stay in original image pixels.
-        max_objects (int | None): objects listed per result I/O (detection, segmentation, keypoints). When there
-            are more, the highest-confidence ones are listed, keeping their original numbers. ``None`` lists all.
+        max_objects (int | None): objects listed per result I/O (detection, segmentation, keypoints, OCR). When
+            there are more, the highest-confidence ones are listed, keeping their original numbers. ``None`` lists
+            all.
         decimals (int): decimals of confidence scores.
         min_coverage (float): semantic segmentation classes covering a smaller share of the image (0–1) are left
             out. Default 0.001 (0.1%).
