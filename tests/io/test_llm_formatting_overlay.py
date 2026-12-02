@@ -302,6 +302,17 @@ def test_result_options_letters():
     assert prefixes[:3] == ["A", "B", "C"] and prefixes[25:] == ["Z", "AA", "AB"]
 
 
+def test_number_prefix_tells_apart_results_sent_together():
+    options = LlmFormatOptions()
+    parts = [
+        *to_llm_content(["Camera 1:", _detection_io()], dataclasses.replace(options, number_prefix="A")),
+        *to_llm_content(["Camera 2:", _ocr_io()], dataclasses.replace(options, number_prefix="B")),
+    ]
+    texts = [p.text for p in parts]
+    assert texts[0] == "Camera 1:" and "\n#A1 person" in texts[1]
+    assert texts[2] == "Camera 2:" and '\n#B1 "Hi"' in texts[3]
+
+
 def test_number_prefix_validation():
     assert format_number(3, LlmFormatOptions(number_prefix="B")) == "#B3"
     for bad in ("#", "A1", "é", " "):

@@ -57,9 +57,10 @@ class LlmFormatOptions:  # pylint: disable=too-many-instance-attributes
             it is raised until the polygon fits (the most significant vertices are kept).
         overlay (bool): in a list holding exactly one image and result I/Os (detection, segmentation, keypoints,
             OCR), draw the results' numbers on the image (see ``with_overlay``). Off by default.
-        number_prefix (str): letters placed before object numbers (``#A1``). Set by overlays with several
-            results, one letter per result, so that numbers drawn on the image are unique. Empty by default.
-            Custom formatters that number objects should use ``format_number``.
+        number_prefix (str): ASCII letters placed before object numbers: ``#A1`` instead of ``#1``. Use it to tell
+            apart results sent together, e.g. the detections of two cameras in one message, so that the model's
+            answer ("#B3") maps back to one result. Overlays with several results on one image set one letter per
+            result. Empty by default. Custom formatters that number objects should use ``format_number``.
         formatters (Mapping[type, LlmFormatter]): formatters used instead of the global ones (``default_registry``)
             for these classes, e.g. ``{CObjectDetectionIO: people_only}``. For each class in the MRO of an object,
             the override comes before the global formatter, and an override returning ``None`` hands over to the

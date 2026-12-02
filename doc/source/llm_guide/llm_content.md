@@ -96,8 +96,22 @@ parts = to_llm_content(seg_io, options)
 | `polygon_tolerance` | `0.01` | outline accuracy, as a fraction of the object size |
 | `max_polygon_points` | `64` | maximum points per polygon |
 | `overlay` | `False` | in a list, draw the results on their image (see below) |
-| `number_prefix` | `""` | letters before object numbers, set by overlays with several results |
+| `number_prefix` | `""` | letters before object numbers (`#A1`), to tell apart results sent together (see below) |
 | `formatters` | `{}` | formatter overrides for these options only, e.g. `{CObjectDetectionIO: people_only}` (see [Writing a formatter](#writing-a-formatter)) |
+
+**Several results in one message** are numbered from `#1` each, so the model can't tell "#3" of one camera from "#3" of another. Give each result its own `number_prefix`:
+
+```python
+import dataclasses
+
+parts = [
+    *to_llm_content(["Camera 1:", det_cam1], dataclasses.replace(options, number_prefix="A")),
+    *to_llm_content(["Camera 2:", det_cam2], dataclasses.replace(options, number_prefix="B")),
+]
+# "#A3 forklift 0.88 ..." and "#B3 person 0.91 ..." can't be confused
+```
+
+Overlays do this for you when they draw several results on one image (see below).
 
 To get output close to the one used before these formatters existed (full-resolution PNG images, indented JSON):
 
