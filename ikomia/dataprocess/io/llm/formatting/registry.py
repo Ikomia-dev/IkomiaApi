@@ -16,7 +16,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ikomia.dataprocess.io.llm.content import LlmInputImageContent, LlmInputTextContent
 
@@ -33,9 +33,28 @@ class LlmFormatOptions:
 
     Attributes:
         json_indent (int | None): indentation of JSON text. ``None`` or ``0`` produces compact JSON.
+        image_format (Literal["auto", "jpeg", "png"]): image encoding. ``"auto"`` uses PNG for lossless content
+            (binary and label images, images with transparency, 1-bit and palette images) and JPEG otherwise.
+        image_max_side (int | None): images whose longest side is larger are downscaled to this size, keeping
+            the aspect ratio. ``None`` keeps the full resolution. Images are never upscaled.
+        jpeg_quality (int): JPEG quality, from 1 to 95.
+        image_size_note (bool): add a text part giving the original and sent sizes when an image is downscaled.
+            Coordinates in other outputs stay in original image pixels.
     """
 
     json_indent: int | None = 2
+    image_format: Literal["auto", "jpeg", "png"] = "auto"
+    image_max_side: int | None = 1568
+    jpeg_quality: int = 85
+    image_size_note: bool = True
+
+    def __post_init__(self):
+        if self.image_format not in ("auto", "jpeg", "png"):
+            raise ValueError(f"image_format must be 'auto', 'jpeg' or 'png', got {self.image_format!r}")
+        if self.image_max_side is not None and self.image_max_side < 1:
+            raise ValueError(f"image_max_side must be at least 1 or None, got {self.image_max_side}")
+        if not 1 <= self.jpeg_quality <= 95:
+            raise ValueError(f"jpeg_quality must be between 1 and 95, got {self.jpeg_quality}")
 
 
 LlmFormatter = Callable[[Any, LlmFormatOptions], list[LlmContent] | None]

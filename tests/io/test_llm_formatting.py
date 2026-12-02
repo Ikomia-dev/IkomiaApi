@@ -69,14 +69,14 @@ def test_returns_content_parts():
     parts = to_llm_content(CImageIO(IODataType.IMAGE, _image_array()))
     assert len(parts) == 1
     assert isinstance(parts[0], LlmInputImageContent)
-    assert parts[0].image_url.startswith("data:image/png;base64,")
+    assert parts[0].image_url.startswith("data:image/jpeg;base64,")
 
 
-def test_pil_image_becomes_png_image_part():
+def test_pil_image_becomes_image_part():
     for array in (_image_array(), _image_array()[:, :, 0]):
         parts = to_llm_content(Image.fromarray(array))
         assert len(parts) == 1
-        assert parts[0].image_url.startswith("data:image/png;base64,")
+        assert parts[0].image_url.startswith("data:image/jpeg;base64,")
 
 
 def test_python_io_uses_its_own_to_json():
