@@ -21,23 +21,22 @@ import json
 import logging
 import re
 import threading
-from base64 import b64encode
 from collections.abc import Generator
 from contextlib import AbstractContextManager
-from io import BytesIO
 from types import UnionType
 from typing import Any, Callable, Literal, Union, get_args, get_origin
 
-from PIL import Image
-
 from ikomia.core import CWorkflowTaskIO  # pylint: disable=E0611
-from ikomia.dataprocess import CImageIO
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
+    LlmFormatOptions,
+    LlmFormatterRegistry,
     LlmFunctionCallOutput,
-    LlmInputImageContent,
     LlmInputTextContent,
+    default_registry,
+    to_llm_content,
 )
+from ikomia.dataprocess.io.llm.formatting import LlmContent, LlmFormatter
 from ikomia.dataprocess.workflow import Workflow
 
 # Re-exported for backward compatibility: exceptions are defined in ikomia.utils.llmexceptions
@@ -55,10 +54,26 @@ logger = logging.getLogger(__name__)
 class LlmToolkit:
     """
     Set of functions a LLM can use as tools.
+
+    Tool return values are turned into LLM content parts with
+    :py:func:`~ikomia.dataprocess.io.llm.to_llm_content`, using this toolkit's format options and formatters.
     """
 
-    def __init__(self):
+    def __init__(
+        self,
+        format_options: LlmFormatOptions | None = None,
+        formatters: LlmFormatterRegistry | None = None,
+    ):
+        """
+        Args:
+            format_options (LlmFormatOptions | None): options used to format tool outputs.
+                Defaults to ``LlmFormatOptions()``.
+            formatters (LlmFormatterRegistry | None): formatters used for tool outputs. Defaults to the global
+                ``default_registry``. Use :py:meth:`formatter` to override a formatter for this toolkit only.
+        """
         self.functions: dict[str, Callable] = {}
+        self.format_options = format_options if format_options is not None else LlmFormatOptions()
+        self.formatters = formatters if formatters is not None else default_registry
 
     @staticmethod
     def _annotation_to_schema(annotation: Any) -> dict:
@@ -295,108 +310,41 @@ class LlmToolkit:
                     "input_schema": parameters,
                 }
 
-    @staticmethod
-    def _image_to_content(image: Image.Image) -> LlmInputImageContent:
+    def format_output(self, output: Any) -> list[LlmContent]:
         """
-        Convert an image to a content item.
-        """
-        if image.mode not in {"RGB", "RGBA"}:
-            image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
-        buffer = BytesIO()
-        image.save(buffer, format="PNG")
-        return LlmInputImageContent(
-            image_url="data:image/png;base64,"
-            + b64encode(buffer.getvalue()).decode("ascii")
-        )
-
-    @staticmethod
-    def _default_format_output(
-        output: Any,
-    ) -> list[LlmInputTextContent | LlmInputImageContent]:
-        """
-        Default formatter for tool output.
-
-        Accepts strings, LlmInputTextContent, LlmInputImageContent, CImageIO, CWorkflowTaskIO, Image.Image
-        Other types will be JSON-serialized.
-        Also support list and tuple of those items.
+        Format a tool's return value with this toolkit's options and formatters.
 
         Args:
-            output (Any): The output to format.
+            output (Any): the tool's return value.
 
         Returns:
-            list[LlmInputTextContent | LlmInputImageContent]: The formatted output.
+            list[LlmContent]: text and image content parts.
         """
-        # Return string as is
-        if isinstance(output, str):
-            return [LlmInputTextContent(text=output)]
+        return to_llm_content(output, self.format_options, self.formatters)
 
-        is_output_list_like = isinstance(output, (list, tuple))
-        has_special_items = is_output_list_like and any(
-            isinstance(
-                item,
-                (
-                    LlmInputTextContent,
-                    LlmInputImageContent,
-                    CImageIO,
-                    CWorkflowTaskIO,
-                    Image.Image,
-                ),
-            )
-            for item in output
-        )
+    def formatter(self, cls: type) -> Callable[[LlmFormatter], LlmFormatter]:
+        """
+        Decorator registering a formatter for this toolkit only.
 
-        items = []
-        content = []
+        The global ``default_registry`` and other toolkits are not affected: the first override makes this
+        toolkit use its own copy of the registry.
 
-        # List of non-special items are directly JSON-serialized
-        if is_output_list_like:
-            if not has_special_items:
-                return [
-                    LlmInputTextContent(
-                        text=json.dumps(
-                            output, ensure_ascii=False, indent=2, default=repr
-                        )
-                    )
-                ]
-            # Otherwise, each item is serialized one-by-one
-            else:
-                items.extend(output)
-        else:
-            items.append(output)
+        Example::
 
-        for item in items:
-            match item:
-                # Append string as is
-                case _ if isinstance(item, str):
-                    content.append(LlmInputTextContent(text=item))
-                    continue
-                # Append input content items directly
-                case LlmInputTextContent() | LlmInputImageContent():
-                    content.append(item)
-                # Send images to vision-enabled LLMs
-                case CImageIO():
-                    image = Image.fromarray(item.get_image())
-                    content.append(LlmToolkit._image_to_content(image))
-                case Image.Image():
-                    content.append(LlmToolkit._image_to_content(item))
-                # Other task I/O are JSON-serialized
-                case CWorkflowTaskIO():
-                    content.append(
-                        LlmInputTextContent(
-                            text=item.to_json(options=["json_format", "indented"])
-                        )
-                    )
-                # Anything else is JSON-serialized
-                case _:
-                    content.append(
-                        LlmInputTextContent(
-                            text=json.dumps(
-                                item, ensure_ascii=False, indent=2, default=repr
-                            )
-                        )
-                    )
+            @toolkit.formatter(CObjectDetectionIO)
+            def people_only(io, options):
+                n = sum(o.label == "person" for o in io.get_objects())
+                return [LlmInputTextContent(text=f"{n} people")]
 
-        return content
+        Args:
+            cls (type): class handled by the formatter (subclasses included, unless they have their own).
+
+        Returns:
+            Callable: decorator returning the formatter unchanged.
+        """
+        if self.formatters is default_registry:
+            self.formatters = default_registry.copy()
+        return self.formatters.register(cls)
 
     @staticmethod
     def _default_format_error(error: Exception) -> list[LlmInputTextContent]:
@@ -459,12 +407,8 @@ class LlmToolkit:
     def execute_tools(
         self,
         context: LlmContextIO,
-        format_output: Callable[[Any], list[LlmInputTextContent | LlmInputImageContent]]
-        | None = None,
-        format_error: Callable[
-            [Exception], list[LlmInputTextContent | LlmInputImageContent]
-        ]
-        | None = None,
+        format_output: Callable[[Any], list[LlmContent]] | None = None,
+        format_error: Callable[[Exception], list[LlmContent]] | None = None,
     ) -> LlmContextIO:
         """
         Execute the tools for the pending function calls.
@@ -475,15 +419,15 @@ class LlmToolkit:
 
         Args:
             context (LlmContextIO): The context to execute the tools in.
-            format_output (Callable[[Any], list[LlmInputTextContent | LlmInputImageContent]] | None):
-                Custom formatter for tool output (optional).
-            format_error (Callable[[Exception], list[LlmInputTextContent | LlmInputImageContent]] | None):
+            format_output (Callable[[Any], list[LlmContent]] | None):
+                Custom formatter for tool output (optional). Replaces :py:meth:`format_output` entirely.
+            format_error (Callable[[Exception], list[LlmContent]] | None):
                 Custom formatter in case of tool error (optional).
 
         Returns:
             LlmContextIO: The context with the executed tools.
         """
-        output_formatter = format_output or self._default_format_output
+        output_formatter = format_output or self.format_output
         error_formatter = format_error or self._default_format_error
 
         pending_function_calls = context.get_pending_function_calls()

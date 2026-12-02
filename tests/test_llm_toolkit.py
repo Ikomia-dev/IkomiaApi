@@ -16,11 +16,17 @@ import argparse
 import json
 import logging
 
+from PIL import Image
+
+from ikomia.dataprocess import CObjectDetectionIO
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
+    LlmFormatOptions,
     LlmFunctionCall,
     LlmFunctionCallOutput,
     LlmInputTextContent,
+    default_registry,
+    to_llm_content,
 )
 from ikomia.utils.llm import LlmToolkit
 from ikomia.utils.llmexceptions import LlmError, LlmUnknownToolError
@@ -131,6 +137,103 @@ def test_unknown_tool_with_empty_toolkit():
     assert "Available tools: none." in _get_outputs(context)["call_1"].output[0].text
 
 
+def _detection_io() -> CObjectDetectionIO:
+    det = CObjectDetectionIO()
+    det.add_object(0, "person", 0.92, 10.0, 21.0, 100.0, 201.0, [255, 0, 0])
+    det.add_object(1, "dog", 0.5, 300.0, 200.0, 50.0, 40.0, [0, 255, 0])
+    det.add_object(2, "person", 0.41, 400.0, 80.0, 60.0, 180.0, [255, 0, 0])
+    return det
+
+
+def _detection_toolkit(**kwargs) -> LlmToolkit:
+    toolkit = LlmToolkit(**kwargs)
+
+    @toolkit.tool
+    def detect() -> CObjectDetectionIO:
+        """Detect objects."""
+        return _detection_io()
+
+    return toolkit
+
+
+def _people_only(io, options):
+    n = sum(o.label == "person" for o in io.get_objects())
+    return [LlmInputTextContent(text=f"{n} people")]
+
+
+def test_tool_output_goes_through_to_llm_content():
+    logger.info("===== Test::tool output is formatted with to_llm_content =====")
+    toolkit = _detection_toolkit()
+    context = _make_context(("call_1", "detect", {}))
+
+    toolkit.execute_tools(context)
+
+    assert _get_outputs(context)["call_1"].output == to_llm_content(_detection_io())
+
+
+def test_toolkit_formatter_is_local():
+    logger.info("===== Test::toolkit formatter overrides only this toolkit =====")
+    toolkit = _detection_toolkit()
+    other = _detection_toolkit()
+    registered = toolkit.formatter(CObjectDetectionIO)(_people_only)
+
+    assert registered is _people_only
+    assert toolkit.formatters is not default_registry
+    assert default_registry.get(CObjectDetectionIO) is None
+    assert other.formatters is default_registry
+
+    context = _make_context(("call_1", "detect", {}))
+    toolkit.execute_tools(context)
+    assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text="2 people")]
+
+    other_context = _make_context(("call_1", "detect", {}))
+    other.execute_tools(other_context)
+    assert _get_outputs(other_context)["call_1"].output == to_llm_content(_detection_io())
+
+
+def test_toolkit_formatter_decorator_keeps_own_registry():
+    logger.info("===== Test::second toolkit override reuses the toolkit registry =====")
+    toolkit = _detection_toolkit()
+
+    @toolkit.formatter(CObjectDetectionIO)
+    def first(io, options):
+        return [LlmInputTextContent(text="first")]
+
+    registry = toolkit.formatters
+
+    @toolkit.formatter(Image.Image)
+    def second(obj, options):
+        return [LlmInputTextContent(text="second")]
+
+    assert toolkit.formatters is registry
+    assert registry.get(CObjectDetectionIO) is first
+    assert registry.get(Image.Image) is second
+
+
+def test_format_options_reach_formatters():
+    logger.info("===== Test::toolkit format options reach formatters =====")
+    options = LlmFormatOptions(json_indent=None)
+    toolkit = _detection_toolkit(format_options=options)
+    context = _make_context(("call_1", "detect", {}))
+
+    toolkit.execute_tools(context)
+
+    expected = _detection_io().to_json(["json_format", "compact"])
+    assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text=expected)]
+    assert toolkit.format_output({"a": 1}) == [LlmInputTextContent(text='{"a": 1}')]
+
+
+def test_custom_format_output_wins():
+    logger.info("===== Test::execute_tools(format_output=...) overrides everything =====")
+    toolkit = _detection_toolkit()
+    toolkit.formatter(CObjectDetectionIO)(_people_only)
+    context = _make_context(("call_1", "detect", {}))
+
+    toolkit.execute_tools(context, format_output=lambda output: [LlmInputTextContent(text="custom")])
+
+    assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text="custom")]
+
+
 def test_exceptions_reexported_from_llm_module():
     logger.info("===== Test::exceptions still importable from ikomia.utils.llm =====")
     from ikomia import utils
@@ -146,6 +249,11 @@ def test_llm_toolkit():
     test_unknown_tool_does_not_block_known_tools()
     test_unknown_tool_uses_custom_error_formatter()
     test_unknown_tool_with_empty_toolkit()
+    test_tool_output_goes_through_to_llm_content()
+    test_toolkit_formatter_is_local()
+    test_toolkit_formatter_decorator_keeps_own_registry()
+    test_format_options_reach_formatters()
+    test_custom_format_output_wins()
     logger.info("\n✅ All LlmToolkit tests passed!")
 
 

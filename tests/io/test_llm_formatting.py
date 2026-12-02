@@ -32,7 +32,6 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
 )
 from ikomia.dataprocess.io.llm.formatting import register_basic, register_images
-from ikomia.utils.llm import LlmToolkit
 
 logger = logging.getLogger(__name__)
 
@@ -63,39 +62,6 @@ def _text(parts) -> list[str]:
     return [p.text for p in parts]
 
 
-# --- Parity with LlmToolkit._default_format_output (temporary: removed in Step 3) ---
-
-
-def _parity_cases():
-    img_io = CImageIO(IODataType.IMAGE, _image_array())
-    return {
-        "str": "text",
-        "text_part": LlmInputTextContent(text="hello"),
-        "image_part": LlmInputImageContent(image_url="data:image/png;base64,AAAA"),
-        "pil_image": Image.fromarray(_image_array()),
-        "pil_image_gray": Image.fromarray(_image_array()[:, :, 0]),
-        "image_io": img_io,
-        "detection_io": _detection_io(),
-        "data_dict_io": _data_dict_io({"a": [1, 2], "b": "é"}),
-        "dict": {"a": 1},
-        "plain_list": [1, "a"],
-        "plain_tuple": (1, None, 2.5),
-        "string_list": ["a", "b"],
-        "empty_list": [],
-        "rich_list": [img_io, "caption"],
-        "mixed_list": [_detection_io(), {"x": 1}, "end"],
-        "non_serializable": {"arr": np.arange(3)},
-        "number": 42,
-        "none": None,
-    }
-
-
-@pytest.mark.parametrize("case", list(_parity_cases()))
-def test_parity_with_default_format_output(case):
-    obj = _parity_cases()[case]
-    assert to_llm_content(obj) == LlmToolkit._default_format_output(obj)
-
-
 # --- Registry behaviour ---
 
 
@@ -104,6 +70,18 @@ def test_returns_content_parts():
     assert len(parts) == 1
     assert isinstance(parts[0], LlmInputImageContent)
     assert parts[0].image_url.startswith("data:image/png;base64,")
+
+
+def test_pil_image_becomes_png_image_part():
+    for array in (_image_array(), _image_array()[:, :, 0]):
+        parts = to_llm_content(Image.fromarray(array))
+        assert len(parts) == 1
+        assert parts[0].image_url.startswith("data:image/png;base64,")
+
+
+def test_python_io_uses_its_own_to_json():
+    io = _data_dict_io({"a": [1, 2], "b": "é"})
+    assert to_llm_content(io) == [LlmInputTextContent(text=io.to_json(["json_format", "indented"]))]
 
 
 def test_mro_fallback_for_python_subclass():
