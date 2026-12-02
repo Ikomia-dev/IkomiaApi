@@ -36,6 +36,7 @@ LLM formatting
         format_number
         select_objects
         summarize_array
+        to_uint8
         render_overlay
         register_basic
         register_images
@@ -57,3 +58,4 @@ LLM formatting
     .. autofunction:: render_overlay
     .. autofunction:: select_objects
     .. autofunction:: summarize_array
+    .. autofunction:: to_uint8

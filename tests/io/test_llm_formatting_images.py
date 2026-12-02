@@ -28,7 +28,7 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
 )
 from ikomia.dataprocess.io.llm.formatting import image_to_content
-from ikomia.dataprocess.io.llm.formatting.images import downscale_array, downscale_image, downscaled_size
+from ikomia.dataprocess.io.llm.formatting.images import downscale_array, downscale_image, downscaled_size, to_uint8
 
 PNG = LlmFormatOptions(image_format="png")
 
@@ -195,6 +195,101 @@ def test_other_arrays_are_not_images(array):
     assert len(parts) == 1
     assert isinstance(parts[0], LlmInputTextContent)
     assert parts[0].text.startswith("Array ")
+
+
+# --- Images that aren't uint8 ---
+
+
+def test_to_uint8_keeps_uint8():
+    array = _noise(4, 5)
+    assert to_uint8(array) is array
+
+
+def test_to_uint8_bool():
+    assert np.array_equal(to_uint8(np.array([[True, False]])), np.array([[255, 0]], dtype=np.uint8))
+
+
+def test_to_uint8_integers_in_range_keep_their_values():
+    labels = np.array([[0, 3], [7, 255]], dtype=np.int32)
+    result = to_uint8(labels)
+    assert result.dtype == np.uint8
+    assert np.array_equal(result, labels)
+
+
+@pytest.mark.parametrize("dtype", [np.uint16, np.int32, np.int64, np.float16, np.float32, np.float64])
+def test_to_uint8_min_max_normalization(dtype):
+    array = np.array([[-1000, 0], [500, 1000]] if np.issubdtype(dtype, np.signedinteger) or
+                     np.issubdtype(dtype, np.floating) else [[1000, 1500], [2000, 3000]], dtype=dtype)
+    result = to_uint8(array)
+    assert result.dtype == np.uint8
+    assert result.min() == 0 and result.max() == 255
+    assert np.all(np.diff(result.ravel().astype(int)) >= 0)  # order kept
+
+
+def test_to_uint8_float_unit_range():
+    result = to_uint8(np.array([[0.0, 0.5, 1.0]], dtype=np.float32))
+    assert np.array_equal(result, np.array([[0, 128, 255]], dtype=np.uint8))
+
+
+def test_to_uint8_channels_share_one_range():
+    array = np.zeros((1, 1, 3), dtype=np.float32)
+    array[0, 0] = (0.0, 2.0, 4.0)
+    assert np.array_equal(to_uint8(array)[0, 0], [0, 128, 255])
+
+
+def test_to_uint8_non_finite_values():
+    array = np.array([[np.nan, np.inf, -np.inf, 0.0, 10.0]], dtype=np.float32)
+    assert np.array_equal(to_uint8(array), np.array([[0, 255, 0, 0, 255]], dtype=np.uint8))
+    only_non_finite = np.array([[np.nan, np.inf, -np.inf]])
+    assert np.array_equal(to_uint8(only_non_finite), np.array([[0, 255, 0]], dtype=np.uint8))
+
+
+def test_to_uint8_constant_image_is_black():
+    assert not to_uint8(np.full((3, 3), 42.5, dtype=np.float32)).any()
+
+
+def test_to_uint8_unsupported_types_unchanged():
+    array = np.zeros((2, 2), dtype=np.complex64)
+    assert to_uint8(array) is array
+
+
+def test_to_uint8_source_not_modified():
+    array = np.array([[0.0, 2.0]], dtype=np.float32)
+    to_uint8(array)
+    assert np.array_equal(array, [[0.0, 2.0]])
+
+
+@pytest.mark.parametrize("dtype", [np.uint16, np.float32])
+@pytest.mark.parametrize("channels", [0, 1, 3])
+def test_non_uint8_image_io_is_normalized(dtype, channels):
+    shape = (30, 40) if channels == 0 else (30, 40, channels)
+    array = np.zeros(shape, dtype=dtype)
+    array[:, 20:] = 1000
+    parts = to_llm_content(CImageIO(IODataType.IMAGE, array), PNG)
+    assert len(parts) == 1
+    image = np.asarray(_decode(parts[0])[1])
+    assert image.shape[:2] == (30, 40)
+    assert image[:, :20].max() == 0 and image[:, 20:].min() == 255
+
+
+def test_large_float_image_io_downscaled():
+    array = np.random.default_rng(0).random((2000, 3000, 3), dtype=np.float32)
+    parts = to_llm_content(CImageIO(IODataType.IMAGE, array))
+    assert _decode(parts[0])[1].size == (1568, 1045)
+    assert parts[1] == LlmInputTextContent(text="Image 3000×2000, sent at 1568×1045.")
+
+
+def test_int32_label_image_io_keeps_its_values():
+    labels = np.zeros((20, 20), dtype=np.int32)
+    labels[:, 10:] = 7
+    image = np.asarray(_decode(to_llm_content(CImageIO(IODataType.IMAGE_LABEL, labels))[0])[1])
+    assert set(np.unique(image)) == {0, 7}
+
+
+def test_two_channel_image_io_is_summarized():
+    parts = to_llm_content(CImageIO(IODataType.IMAGE, np.zeros((10, 10, 2), dtype=np.float32)))
+    assert len(parts) == 1
+    assert parts[0].text.startswith("Array shape=(10, 10, 2)")
 
 
 def test_jpeg_much_smaller_than_png():

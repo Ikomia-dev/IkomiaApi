@@ -169,6 +169,26 @@ def test_empty_image_io():
     assert parts[1].text.startswith("Object detection: 2 objects")
 
 
+@pytest.mark.parametrize("dtype", [np.uint16, np.float32])
+@pytest.mark.parametrize("channels", [0, 1, 3])
+def test_non_uint8_image_io_overlay(dtype, channels):
+    shape = (300, 400) if channels == 0 else (300, 400, channels)
+    array = np.full(shape, 1000, dtype=dtype)
+    array[0, 0] = 0  # gives a range, so the background normalizes to white
+    parts = to_llm_content(with_overlay(CImageIO(IODataType.IMAGE, array), _detection_io()), PNG)
+    image = _decode(parts[0])
+    assert image.shape == (300, 400, 3)
+    assert np.all(image[200:290, 180:230] == 255)  # far from both boxes
+    assert np.any(image[58:63, 48:153] != 255)  # top edge of box #1
+    assert parts[1].text.startswith("Object detection: 2 objects")
+
+
+def test_two_channel_image_io_overlay_is_summarized():
+    image_io = CImageIO(IODataType.IMAGE, np.zeros((10, 10, 2), dtype=np.float32))
+    parts = to_llm_content(with_overlay(image_io, _detection_io()))
+    assert parts[0].text.startswith("Array shape=(10, 10, 2)")
+    assert parts[1].text.startswith("Object detection: 2 objects")
+
 # --- List pairing ---
 
 

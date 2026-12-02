@@ -42,7 +42,8 @@ from ikomia.dataprocess import (  # pylint: disable=E0611
     CTextIO,
 )
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
-from ikomia.dataprocess.io.llm.formatting.images import downscale_array, image_to_content, is_image_array
+from ikomia.dataprocess.io.llm.formatting.images import downscale_array, image_to_content, is_image_array, to_uint8
+from ikomia.dataprocess.io.llm.formatting.other import summarize_array
 from ikomia.dataprocess.io.llm.formatting.objects import format_number, select_objects
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
 
@@ -151,8 +152,12 @@ def format_image_with_results(obj: LlmImageWithResults, options: LlmFormatOption
     ``to_llm_content`` appends the text of each result after these parts, using the active formatters, so that a
     formatter override for a result type applies here too.
     """
-    if isinstance(obj.image, CImageIO) and not obj.image.is_data_available():
-        return [LlmInputTextContent(text="Empty image.")]
+    if isinstance(obj.image, CImageIO):
+        if not obj.image.is_data_available():
+            return [LlmInputTextContent(text="Empty image.")]
+        if not is_image_array(to_uint8(obj.image.get_image())):
+            # Can't be drawn on (e.g. 2 channels): summarized like a plain image I/O
+            return [LlmInputTextContent(text=summarize_array(obj.image.get_image(), options))]
     original_size = _image_size(obj.image)
     return image_to_content(render_overlay(obj.image, obj.results, options), options, original_size=original_size)
 
@@ -320,6 +325,7 @@ def _to_rgb_array(image: Any) -> np.ndarray:
         image = image.get_image()
     if isinstance(image, Image.Image):
         return np.asarray(image.convert("RGB"))
+    image = to_uint8(image)  # depth maps, 16-bit or float images
     if image.ndim == 3 and image.shape[2] == 1:
         image = image[:, :, 0]
     if image.ndim == 2:

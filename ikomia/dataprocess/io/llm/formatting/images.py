@@ -190,6 +190,56 @@ def is_image_array(array: np.ndarray) -> bool:
     )
 
 
+def to_uint8(array: np.ndarray) -> np.ndarray:
+    """
+    Convert an image array of any real type to ``uint8``, so that it can be encoded.
+
+    - ``uint8``: unchanged.
+    - ``bool``: ``False`` -> 0, ``True`` -> 255.
+    - Integers already within 0–255 (e.g. label or binary images stored as ``int32``): values kept as they are.
+    - Other integers and floats (depth maps, 16-bit or HDR images): min-max normalized to 0–255 over all channels
+      together, so that colors keep their balance. Non-finite values are left out of the range: NaN becomes 0,
+      ``+inf`` 255 and ``-inf`` 0. A constant image becomes black.
+
+    Other types (complex, object…) are returned unchanged.
+
+    Args:
+        array (numpy.ndarray): image array. It is not modified.
+
+    Returns:
+        numpy.ndarray: the ``uint8`` array, ``array`` itself if it is already ``uint8`` or can't be converted.
+    """
+    if array.dtype == np.uint8:
+        return array
+    if array.dtype == np.bool_:
+        return array.astype(np.uint8) * 255
+
+    is_integer = np.issubdtype(array.dtype, np.integer)
+    if not (is_integer or np.issubdtype(array.dtype, np.floating)) or array.size == 0:
+        return array
+
+    if is_integer:
+        values = array
+    else:
+        finite = np.isfinite(array)
+        values = array if finite.all() else array[finite]
+        if values.size == 0:
+            return np.where(np.isposinf(array), 255, 0).astype(np.uint8)
+
+    low, high = values.min(), values.max()
+    if is_integer and low >= 0 and high <= 255:
+        return array.astype(np.uint8)
+
+    low, high = float(low), float(high)
+    if high > low:
+        scaled = (array.astype(np.float32) - low) * np.float32(255.0 / (high - low))
+    else:
+        scaled = np.zeros(array.shape, dtype=np.float32)
+    if not is_integer:
+        scaled = np.nan_to_num(scaled, nan=0.0, posinf=255.0, neginf=0.0)
+    return np.rint(np.clip(scaled, 0, 255)).astype(np.uint8)
+
+
 def _array_to_content(array: np.ndarray, options: LlmFormatOptions, *, lossless: bool = False) -> list[LlmContent]:
     """Downscale the array first, so that no full-size PIL copy is made."""
     original_size = (array.shape[1], array.shape[0])
@@ -204,11 +254,19 @@ def _array_to_image(array: np.ndarray) -> Image.Image:
 
 
 def format_image_io(obj: CImageIO, options: LlmFormatOptions) -> list[LlmContent]:
-    """Image I/O: the image itself, PNG for binary and label images under ``image_format="auto"``."""
+    """
+    Image I/O: the image itself, PNG for binary and label images under ``image_format="auto"``.
+
+    Images that aren't ``uint8`` (depth maps, 16-bit or float images) are converted with :func:`to_uint8`. Images
+    that still can't be encoded (e.g. 2 channels) are summarized as text.
+    """
     if not obj.is_data_available():
         return [LlmInputTextContent(text="Empty image.")]
+    image = to_uint8(obj.get_image())
+    if not is_image_array(image):
+        return [LlmInputTextContent(text=summarize_array(obj.get_image(), options))]
     lossless = obj.data_type in (IODataType.IMAGE_BINARY, IODataType.IMAGE_LABEL)
-    return _array_to_content(obj.get_image(), options, lossless=lossless)
+    return _array_to_content(image, options, lossless=lossless)
 
 
 def format_pil_image(obj: Image.Image, options: LlmFormatOptions) -> list[LlmContent]:

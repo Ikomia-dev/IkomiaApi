@@ -17,7 +17,7 @@ The formatter is chosen by the object's class. Subclasses use their parent's for
 | Object | Sent as |
 |---|---|
 | `str`, `LlmInputTextContent`, `LlmInputImageContent` | as is |
-| `CImageIO`, PIL image, image-like `numpy` array | image, JPEG, longest side at most 1568 px (PNG for binary and label images) |
+| `CImageIO`, PIL image, image-like `numpy` array | image, JPEG, longest side at most 1568 px (PNG for binary and label images). 16-bit and float images (depth maps…) are normalized to 8 bits |
 | `CObjectDetectionIO`, `CInstanceSegmentationIO`, `CKeypointsIO` | one header line, then one numbered line per object |
 | `CTextIO` (OCR) | the full text, then one numbered line per text field |
 | `CSemanticSegmentationIO` | share of the image covered by each class |

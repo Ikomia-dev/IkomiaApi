@@ -22,7 +22,7 @@ the formatter of a class globally.
 from ikomia.dataprocess.io.llm.formatting.basic import register_basic
 from ikomia.dataprocess.io.llm.formatting.core import to_llm_content
 from ikomia.dataprocess.io.llm.formatting.defaults import default_registry, llm_formatter
-from ikomia.dataprocess.io.llm.formatting.images import image_to_content, register_images
+from ikomia.dataprocess.io.llm.formatting.images import image_to_content, register_images, to_uint8
 from ikomia.dataprocess.io.llm.formatting.objects import format_number, register_objects, select_objects
 from ikomia.dataprocess.io.llm.formatting.other import register_other, summarize_array
 from ikomia.dataprocess.io.llm.formatting.overlay import (
@@ -57,5 +57,6 @@ __all__ = [
     "select_objects",
     "summarize_array",
     "to_llm_content",
+    "to_uint8",
     "with_overlay",
 ]
