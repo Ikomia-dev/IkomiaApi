@@ -1,13 +1,13 @@
 # Giving tools to an LLM
 
-A tool is a Python function the model can ask to call. {py:class}`~ikomia.utils.llm.LlmToolkit` keeps the functions, describes them to the model as JSON schemas, runs the calls the model makes and sends the results back.
+A tool is a Python function the model can ask to call. {py:class}`~ikomia.dataprocess.llm.LlmToolkit` keeps the functions, describes them to the model as JSON schemas, runs the calls the model makes and sends the results back.
 
 ## Declaring tools
 
 Decorate functions with `@toolkit.tool`. The function name, its docstring and its type annotations make the schema, so write them for the model:
 
 ```python
-from ikomia.utils.llm import LlmToolkit
+from ikomia.dataprocess.llm import LlmToolkit
 
 toolkit = LlmToolkit()
 
@@ -124,7 +124,7 @@ toolkit.execute_tools(context, format_error=lambda error: [LlmInputTextContent(t
 
 ## Running tools yourself
 
-{py:class}`~ikomia.utils.llm.LlmAgentLoop` calls the toolkit for you. Without it, call `execute_tools` on a context that holds tool calls: every pending call receives a `function_call_output` item.
+{py:class}`~ikomia.dataprocess.llm.LlmAgentLoop` calls the toolkit for you. Without it, call `execute_tools` on a context that holds tool calls: every pending call receives a `function_call_output` item.
 
 ```python
 context = toolkit.execute_tools(context)

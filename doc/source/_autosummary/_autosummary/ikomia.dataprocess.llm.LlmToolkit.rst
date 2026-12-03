@@ -1,14 +1,14 @@
 LlmToolkit
 ==========
 
-.. currentmodule:: ikomia.utils.llm
+.. currentmodule:: ikomia.dataprocess.llm
 
 .. autoclass:: LlmToolkit
 
     .. rubric:: Import
     .. code-block:: python
 
-        from ikomia.utils.llm import LlmToolkit
+        from ikomia.dataprocess.llm import LlmToolkit
 
 
     .. rubric:: Methods

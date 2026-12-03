@@ -13,7 +13,8 @@
 # limitations under the License.
 
 """
-The module `utils.llmexceptions` defines the exceptions raised by LLM utilities (see :py:mod:`ikomia.utils.llm`).
+The module `dataprocess.llm.exceptions` defines the exceptions raised by the LLM execution code
+(see :py:mod:`ikomia.dataprocess.llm`).
 """
 
 from typing import TYPE_CHECKING

@@ -33,8 +33,8 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
     with_overlay,
 )
-from ikomia.utils.llm import LlmToolkit
-from ikomia.utils.llmexceptions import LlmError, LlmUnknownToolError
+from ikomia.dataprocess.llm import LlmToolkit
+from ikomia.dataprocess.llm.exceptions import LlmError, LlmUnknownToolError
 
 logger = logging.getLogger(__name__)
 
@@ -282,17 +282,18 @@ def test_custom_format_output_wins():
     assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text="custom")]
 
 
-def test_exceptions_reexported_from_llm_module():
-    logger.info("===== Test::exceptions still importable from ikomia.utils.llm =====")
-    from ikomia import utils
-    from ikomia.utils import llmexceptions
+def test_exceptions_importable_from_llm_package():
+    logger.info("===== Test::exceptions importable from ikomia.dataprocess.llm =====")
+    from ikomia.dataprocess import llm
+    from ikomia.dataprocess.llm import exceptions
 
-    for name in llmexceptions.__all__:
-        assert getattr(utils.llm, name) is getattr(llmexceptions, name)
+    for name in exceptions.__all__:
+        assert getattr(llm, name) is getattr(exceptions, name)
+        assert name in llm.__all__
 
 
 def test_llm_toolkit():
-    test_exceptions_reexported_from_llm_module()
+    test_exceptions_importable_from_llm_package()
     test_unknown_tool_gets_error_output()
     test_unknown_tool_does_not_block_known_tools()
     test_unknown_tool_uses_custom_error_formatter()

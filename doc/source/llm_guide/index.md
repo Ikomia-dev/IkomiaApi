@@ -18,8 +18,8 @@ Ikomia workflows can run Large Language Models (LLMs) and Vision Language Models
 |---|---|---|
 | {py:class}`~ikomia.dataprocess.io.llm.LlmContextIO` | the conversation: messages, tool calls and their results, as a workflow input and output | [Conversation context](llm_context) |
 | LLM algorithm | a workflow task that sends the context to a model and appends its answer | [Writing an LLM algorithm](llm_algorithm) |
-| {py:class}`~ikomia.utils.llm.LlmToolkit` | Python functions the model can call, with their JSON schemas | [Giving tools to an LLM](llm_tools) |
-| {py:class}`~ikomia.utils.llm.LlmAgentLoop` | runs the workflow, executes the tools the model asks for, and runs it again until the model answers | [Running an agent](llm_agents) |
+| {py:class}`~ikomia.dataprocess.llm.LlmToolkit` | Python functions the model can call, with their JSON schemas | [Giving tools to an LLM](llm_tools) |
+| {py:class}`~ikomia.dataprocess.llm.LlmAgentLoop` | runs the workflow, executes the tools the model asks for, and runs it again until the model answers | [Running an agent](llm_agents) |
 | {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` | turns workflow outputs (images, detections, OCR…) into content the model reads well | [Sending workflow outputs to an LLM](llm_content) |
 
 The context follows the item format of the OpenAI Responses API (`message`, `function_call`, `function_call_output`, `reasoning`), so it maps directly to most providers and to OpenAI-compatible servers.
@@ -52,7 +52,7 @@ The example below gives a model one tool: a person detector built with an Ikomia
 from ikomia.dataprocess.io.llm import LlmContextIO, with_overlay
 from ikomia.dataprocess.workflow import Workflow
 from ikomia.utils import ik
-from ikomia.utils.llm import LlmAgentLoop, LlmToolkit
+from ikomia.dataprocess.llm import LlmAgentLoop, LlmToolkit
 
 # 1. The tool: a detection workflow wrapped in a Python function
 detector_wf = Workflow()

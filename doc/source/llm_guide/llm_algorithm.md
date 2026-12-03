@@ -1,6 +1,6 @@
 # Writing an LLM algorithm
 
-An LLM algorithm is a workflow task that sends the conversation to a model and adds the model's answer to it. Any task that follows the contract below works with {py:class}`~ikomia.utils.llm.LlmAgentLoop`, whatever the provider: a cloud API, an OpenAI-compatible server (vLLM, Ollama, Ikomia SCALE…) or a model running in the task itself.
+An LLM algorithm is a workflow task that sends the conversation to a model and adds the model's answer to it. Any task that follows the contract below works with {py:class}`~ikomia.dataprocess.llm.LlmAgentLoop`, whatever the provider: a cloud API, an OpenAI-compatible server (vLLM, Ollama, Ikomia SCALE…) or a model running in the task itself.
 
 This page covers what is specific to LLM tasks. For the general structure of an algorithm (parameters, factory, widget), see [Create and integrate your algorithm in workflows](../integration/index).
 
@@ -88,7 +88,7 @@ For a provider with another format (Chat Completions, Anthropic Messages…), co
 
 ## Supporting stop requests
 
-{py:meth}`LlmAgentLoop.stop <ikomia.utils.llm.LlmAgentLoop.stop>` calls the workflow's `stop()`, which calls the running task's `stop()`. By default it only sets a flag, so the generation goes on to the end. Two ways to stop sooner:
+{py:meth}`LlmAgentLoop.stop <ikomia.dataprocess.llm.LlmAgentLoop.stop>` calls the workflow's `stop()`, which calls the running task's `stop()`. By default it only sets a flag, so the generation goes on to the end. Two ways to stop sooner:
 
 - check `self.is_stopped()` between chunks of a streamed response, and leave the loop when it returns `True`;
 - override `stop()` to close the open HTTP response, so that the provider stops generating at once:

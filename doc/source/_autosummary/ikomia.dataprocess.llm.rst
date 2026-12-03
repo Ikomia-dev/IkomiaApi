@@ -1,13 +1,16 @@
-LLM
-===
+LLM execution
+=============
 
-.. automodule:: ikomia.utils.llm
+.. automodule:: ikomia.dataprocess.llm
 
     .. rubric:: Import
     .. code-block:: python
 
-        from ikomia.utils import llm
+        from ikomia.dataprocess import llm
 
+
+    The classes and exceptions are defined in the sub-modules ``toolkit``, ``agentloop`` and ``exceptions``, and
+    documented here, where they are re-exported. LLM data and formatting are in :mod:`ikomia.dataprocess.io.llm`.
 
     .. rubric:: Classes
     .. autosummary::
