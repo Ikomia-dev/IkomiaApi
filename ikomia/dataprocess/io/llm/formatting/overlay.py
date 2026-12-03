@@ -43,7 +43,13 @@ from ikomia.dataprocess import (  # pylint: disable=E0611
     CTextIO,
 )
 from ikomia.dataprocess.io.llm.content import LlmInputTextContent
-from ikomia.dataprocess.io.llm.formatting.images import downscale_array, image_to_content, is_image_array, to_uint8
+from ikomia.dataprocess.io.llm.formatting.images import (
+    downscale_array,
+    downscale_image,
+    image_to_content,
+    is_image_array,
+    to_uint8,
+)
 from ikomia.dataprocess.io.llm.formatting.registry import LlmContent, LlmFormatOptions, LlmFormatterRegistry
 from ikomia.dataprocess.io.llm.formatting.text import format_number, select_objects, summarize_array
 
@@ -51,6 +57,8 @@ OVERLAY_RESULT_TYPES = (CObjectDetectionIO, CInstanceSegmentationIO, CKeypointsI
 """Result I/O types that can be drawn on an image."""
 
 _DEFAULT_COLOR = (255, 0, 0)
+# PIL modes downscaled before their conversion to RGB (OpenCV works on them directly)
+_DOWNSCALE_FIRST_MODES = {"L", "RGB", "RGBA"}
 _FILL_ALPHA = 70
 
 
@@ -308,11 +316,31 @@ def _draw_label(draw: ImageDraw.ImageDraw, label: _Label, style: _Style, size: t
 
 
 def _downscaled_rgb(image: Any, max_side: int | None) -> tuple[Image.Image, tuple[float, float]]:
-    """RGB image downscaled to max_side (never upscaled), and the x/y scale factors from original pixels."""
-    array = _to_rgb_array(image)
+    """
+    RGB image downscaled to max_side (never upscaled), and the x/y scale factors from original pixels.
+
+    The image is downscaled first and converted to RGB afterwards, so that the conversion (gray to RGB, alpha
+    removal) works on the small image, not at full resolution.
+    """
+    if isinstance(image, CImageIO):
+        image = image.get_image()
+    if isinstance(image, Image.Image):
+        width, height = image.size
+        if image.mode in _DOWNSCALE_FIRST_MODES:
+            small = downscale_image(image, max_side).convert("RGB")
+        else:
+            # Palette, 1-bit, 16-bit…: converted first, so that downscaling interpolates colors
+            small = downscale_image(image.convert("RGB"), max_side)
+        return small, (small.width / width, small.height / height)
+
+    array = to_uint8(image)  # depth maps, 16-bit or float images
     height, width = array.shape[:2]
-    array = downscale_array(array, max_side)
-    return Image.fromarray(array), (array.shape[1] / width, array.shape[0] / height)
+    if array.ndim == 3 and array.shape[2] == 1:
+        array = array[:, :, 0]
+    elif array.ndim == 3 and array.shape[2] not in (3, 4):
+        array = array[:, :, :3]
+    small = _to_rgb(downscale_array(array, max_side))
+    return Image.fromarray(small), (small.shape[1] / width, small.shape[0] / height)
 
 
 def _scaled(points: Sequence[tuple[float, float]], scale: tuple[float, float]) -> list[tuple[float, float]]:
@@ -330,17 +358,11 @@ def is_overlay_image(obj: Any) -> bool:
     return isinstance(obj, (CImageIO, Image.Image))
 
 
-def _to_rgb_array(image: Any) -> np.ndarray:
-    if isinstance(image, CImageIO):
-        image = image.get_image()
-    if isinstance(image, Image.Image):
-        return np.asarray(image.convert("RGB"))
-    image = to_uint8(image)  # depth maps, 16-bit or float images
-    if image.ndim == 3 and image.shape[2] == 1:
-        image = image[:, :, 0]
-    if image.ndim == 2:
-        return np.repeat(image[:, :, np.newaxis], 3, axis=2)
-    return np.ascontiguousarray(image[:, :, :3])
+def _to_rgb(array: np.ndarray) -> np.ndarray:
+    """uint8 gray, RGB or RGBA array as a contiguous RGB array (alpha dropped)."""
+    if array.ndim == 2:
+        return np.repeat(array[:, :, np.newaxis], 3, axis=2)
+    return np.ascontiguousarray(array[:, :, :3])
 
 
 def _image_size(image: Any) -> tuple[int, int]:

@@ -147,6 +147,19 @@ def test_source_ios_unchanged():
     assert [(o.label, o.box) for o in det.get_objects()] == [(o.label, o.box) for o in _detection_io().get_objects()]
 
 
+def test_overlay_of_gray_and_rgba_matches_rgb():
+    # Downscaled before the RGB conversion: same pixels as the equivalent RGB image
+    rng = np.random.default_rng(0)
+    gray = rng.integers(0, 256, size=(300, 400), dtype=np.uint8)
+    rgb = np.repeat(gray[:, :, np.newaxis], 3, axis=2)
+    rgba = np.dstack([rgb, rng.integers(0, 256, size=(300, 400), dtype=np.uint8)])
+    options = LlmFormatOptions(image_max_side=150)
+    expected = np.asarray(render_overlay(rgb, [_detection_io()], options))
+    assert expected.shape == (112, 150, 3)
+    for image in (gray, gray[:, :, np.newaxis], rgba, Image.fromarray(gray), Image.fromarray(rgba)):
+        assert np.array_equal(np.asarray(render_overlay(image, [_detection_io()], options)), expected)
+
+
 def test_with_overlay_accepts_pil_and_arrays():
     array = np.full((50, 60, 3), GRAY, dtype=np.uint8)
     for image in (array, Image.fromarray(array)):
