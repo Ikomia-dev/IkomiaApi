@@ -5,6 +5,7 @@ ikomia.egg-info
 build
 Build
 dist
+plans
 __pycache__
 ikomia/__pycache__
 ikomia/.idea

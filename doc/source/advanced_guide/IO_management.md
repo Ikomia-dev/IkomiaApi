@@ -285,3 +285,18 @@ wf.run_on(url="https://raw.githubusercontent.com/Ikomia-dev/notebooks/main/examp
 display(pose.get_image_with_graphics())
 ```
 ![](../_static/img_fireman_pose.png)
+## Custom I/O and LLMs
+
+Any output can be sent to an LLM, or returned by an {py:class}`~ikomia.utils.llm.LlmToolkit` tool, with {py:func}`~ikomia.dataprocess.io.llm.to_llm_content`:
+
+```python
+from ikomia.dataprocess.io.llm import to_llm_content, with_overlay
+
+# Text, one line per person
+parts = to_llm_content(pose.get_results())
+
+# Image with the numbered results drawn on it, then the text
+parts = to_llm_content(with_overlay(pose.get_input(0), pose.get_results()))
+```
+
+Images, detections, segmentation, keypoints and OCR results have built-in formats. If your algorithm defines its own I/O, register a formatter for it with `@llm_formatter(MyIO)`, otherwise it is sent as its `to_json()` output. See [Sending workflow outputs to an LLM](../llm_guide/llm_content), and [Using LLMs with workflows](../llm_guide/index) for tools and agents.
