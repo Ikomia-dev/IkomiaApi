@@ -26,22 +26,24 @@ from ikomia.core import CWorkflowTaskIO  # pylint: disable=E0611
 from ikomia.dataprocess.io.llm import LlmContextIO
 from ikomia.dataprocess.llm.exceptions import LlmAgentLoopLimitError, LlmEmptyResponseError
 from ikomia.dataprocess.llm.toolkit import LlmToolkit
+from ikomia.dataprocess.llm.tools import LlmToolCancellation
 from ikomia.dataprocess.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
 
-class LlmAgentLoop:
+class LlmAgentLoop:  # pylint: disable=too-many-instance-attributes
     """
     Iterable session for agent workflow execution.
 
     Each turn runs the workflow (one LLM call) as many times as needed to resolve tool calls, up to
-    ``max_iterations`` runs. A turn can be interrupted with :py:meth:`stop`.
+    ``max_iterations`` runs. A turn can be interrupted with :py:meth:`stop`, which also stops a running workflow tool
+    and cancels the tool calls of the turn that have not run yet.
     """
 
     DEFAULT_MAX_ITERATIONS = 20
 
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         workflow: Workflow,
         toolkit: LlmToolkit | None = None,
@@ -80,15 +82,18 @@ class LlmAgentLoop:
             Generator[tuple[CWorkflowTaskIO, ...], None, None] | None
         ) = None
         self._stop_event = threading.Event()
-        # Protects _is_workflow_running so that stop() only stops a running workflow:
-        # CWorkflow.stop() sets a flag that is not reset at the start of the next run.
+        # Cancellation scope of the tool calls of the current turn (a new one per turn)
+        self._cancellation = LlmToolCancellation()
+        # Protects _is_workflow_running so that stop() only calls CWorkflow.stop() while a run is in progress. The stop
+        # flag is cleared at the start of the next run, so a stop between two runs would be lost anyway.
         self._run_lock = threading.Lock()
         self._is_workflow_running = False
 
     def _start_workflow_thread(self):
         with self._run_lock:
             self._thread_manager = self.workflow.run_in_thread()
-            self._thread_manager.__enter__()
+            # Entered here and exited in wait_workflow_end(), across the yield of _start_turn()
+            self._thread_manager.__enter__()  # pylint: disable=unnecessary-dunder-call
             self._is_workflow_running = True
 
     def wait_workflow_end(self) -> bool:
@@ -124,8 +129,13 @@ class LlmAgentLoop:
         :py:meth:`~ikomia.core.pycore.CWorkflowTask.stop` if they support it, otherwise the workflow stops after
         the running task) and no new LLM call is made. The result of the current run is kept only if it completed
         and has no tool call left to execute, so that the context stays valid for the next turn.
+
+        Tool calls being executed are cancelled: a running workflow tool is stopped, the calls not started yet are not
+        run, and each of them gets a "cancelled" output. The context is kept, so that the model knows on the next turn
+        which tools did not run. Function tools can't be interrupted: a running one finishes.
         """
         self._stop_event.set()
+        self._cancellation.cancel()
         with self._run_lock:
             if self._is_workflow_running:
                 self.workflow.stop()
@@ -199,7 +209,7 @@ class LlmAgentLoop:
                 )
 
             if needs_tool_execution:
-                turn_context = self.toolkit.execute_tools(turn_context)
+                turn_context = self.toolkit.execute_tools(turn_context, cancellation=self._cancellation)
 
             self._input_context.reset(turn_context)
             is_agent_turn = needs_tool_execution
@@ -224,6 +234,7 @@ class LlmAgentLoop:
         self._input_context = self.workflow.get_input(self.context_input_index)
         self._final_context = None
         self._stop_event.clear()
+        self._cancellation = LlmToolCancellation()
         self._turn_iterator = self._start_turn()
         return self._turn_iterator
 
