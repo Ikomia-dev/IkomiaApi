@@ -33,7 +33,7 @@ ___
 
 In this example, we simply use the **Canny Edge Detector** from OpenCV.<br>
 
-### Workflow Structure
+### Workflow Structure: Canny edge detector
 
 ```{mermaid}
 %%{
@@ -50,7 +50,7 @@ In this example, we simply use the **Canny Edge Detector** from OpenCV.<br>
     B -.-> C[(Output images)]
 ```
 
-### Code
+### Code: Canny edge detector
 
 Create and run your 1st workflow.
 ```python
@@ -74,7 +74,7 @@ display(canny.get_output(0).get_image())
 ```
 For a step by step explanation, see [here](advanced_guide/index).
 
-### Results
+### Results: Canny edge detector
 
 Source image               |  Canny Edge Detector
 :-------------------------:|:-------------------------:
@@ -86,7 +86,7 @@ Source image               |  Canny Edge Detector
 In this example, we use an algorithm from Ikomia HUB.<br>
 Just run your workflow and at runtime, it will automagically download and install all algorithms (if not already installed) on your machine.
 
-### Workflow Structure
+### Workflow Structure: YOLO v7
 
 ```{mermaid}
 %%{
@@ -103,7 +103,7 @@ Just run your workflow and at runtime, it will automagically download and instal
     B -.-> C[(Output images)]
 ```
 
-### Code
+### Code: YOLO v7
 
 Create and run your workflow.
 ```python
@@ -126,7 +126,7 @@ display(yolov7.get_image_with_graphics())
 ```
 For a step by step explanation, see [here](advanced_guide/index).
 
-### Results
+### Results: YOLO v7
 
 Source image               |  YOLO v7 Object Detector
 :-------------------------:|:-------------------------:
@@ -135,7 +135,7 @@ Source image               |  YOLO v7 Object Detector
 
 ## Advanced usage : workflow with 1 algorithm + custom settings
 
-### Workflow Structure
+### Workflow Structure: Canny with custom settings
 
 ```{mermaid}
 %%{
@@ -152,7 +152,7 @@ Source image               |  YOLO v7 Object Detector
     B -.-> C[(Output images)]
 ```
 
-### Code
+### Code: Canny with custom settings
 
 Adjust the algorithm parameters with our `ik` [auto-completion](advanced_guide/ik_namespace) mechanism ...
 
@@ -203,7 +203,7 @@ display(canny.get_output(0).get_image())
 
 For a step by step explanation, see [here](advanced_guide/index).
 
-### Results
+### Results: Canny with custom settings
 
 Source image                 |  Canny Edge Detector
 :---------------------------:|:-------------------------:
@@ -212,7 +212,7 @@ Source image                 |  Canny Edge Detector
 
 ## Advanced usage : workflow with 2 algorithms + custom settings
 
-### Workflow Structure
+### Workflow Structure: face detection and blur
 
 ```{mermaid}
 %%{
@@ -230,7 +230,7 @@ Source image                 |  Canny Edge Detector
     C -.-> D[(Output images)]
 ```
 
-### Code
+### Code: face detection and blur
 
 ```python
 from ikomia.dataprocess.workflow import Workflow
@@ -255,7 +255,7 @@ display(face.get_image_with_graphics())
 display(blur.get_output(0).get_image())
 ```
 
-### Results
+### Results: face detection and blur
 
 Kornia Face Detector       |  Blurred faces
 :-------------------------:|:-------------------------:
@@ -264,7 +264,7 @@ Kornia Face Detector       |  Blurred faces
 
 ## Advanced usage : export results to JSON
 
-### Code
+### Code: export results to JSON
 
 Create and run your workflow.
 ```python
@@ -287,7 +287,7 @@ print(results_json)
 ```
 For a step by step explanation, see [here](advanced_guide/index).
 
-### Results
+### Results: export results to JSON
 
 ```zsh
 {
@@ -315,7 +315,7 @@ For a step by step explanation, see [here](advanced_guide/index).
 ___
 ## Advanced usage : export workflow to JSON
 
-### Code
+### Code: export workflow to JSON
 
 Create and export your workflow as JSON.
 ```python
@@ -361,7 +361,7 @@ display(yolov7.get_image_with_graphics())
 
 For a step by step explanation, see [here](advanced_guide/index).
 
-### Results
+### Results: export workflow to JSON
 
 Source image               |  YOLO v7 Object Detector
 :-------------------------:|:-------------------------:
