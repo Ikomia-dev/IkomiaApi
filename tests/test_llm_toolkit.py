@@ -15,8 +15,10 @@
 import argparse
 import json
 import logging
+import threading
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from ikomia.core import IODataType
@@ -33,8 +35,8 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
     with_overlay,
 )
-from ikomia.dataprocess.llm import LlmToolkit
-from ikomia.dataprocess.llm.exceptions import LlmError, LlmUnknownToolError
+from ikomia.dataprocess.llm import LlmFunctionTool, LlmTool, LlmToolCancellation, LlmToolkit
+from ikomia.dataprocess.llm.exceptions import LlmError, LlmToolCancelledError, LlmUnknownToolError
 
 logger = logging.getLogger(__name__)
 
@@ -290,10 +292,247 @@ def test_exceptions_importable_from_llm_package():
     for name in exceptions.__all__:
         assert getattr(llm, name) is getattr(exceptions, name)
         assert name in llm.__all__
+    for name in llm.__all__:
+        assert hasattr(llm, name)
+
+
+def test_tool_registers_function_tool():
+    logger.info("===== Test::toolkit.tool registers an LlmFunctionTool =====")
+    toolkit = LlmToolkit()
+
+    def multiply(a: int, b: int = 2) -> int:
+        """
+        Multiply two integers.
+
+        Args:
+            a: first operand
+            b: second operand
+        """
+        return a * b
+
+    assert toolkit.tool(multiply) is multiply
+    tool = toolkit.tools["multiply"]
+    assert isinstance(tool, LlmFunctionTool)
+    assert tool.fn is multiply
+    assert tool.name == "multiply"
+    assert tool.description == "Multiply two integers."
+    assert tool.parameters_schema() == {
+        "type": "object",
+        "properties": {
+            "a": {"type": "integer", "description": "first operand"},
+            "b": {"type": "integer", "description": "second operand", "default": 2},
+        },
+        "required": ["a"],
+    }
+
+    # Same name: the new function replaces the previous tool
+    def multiply(a: int) -> int:  # pylint: disable=E0102
+        """Square."""
+        return a * a
+
+    toolkit.tool(multiply)
+    assert toolkit.tools["multiply"].fn is multiply
+    assert len(toolkit.tools) == 1
+
+
+def test_get_schemas_three_formats():
+    logger.info("===== Test::get_schemas() formats =====")
+    toolkit = _make_toolkit()
+    parameters = toolkit.tools["add"].parameters_schema()
+
+    assert toolkit.get_schemas() == [
+        {"type": "function", "name": "add", "description": "Add two integers.", "parameters": parameters}
+    ]
+    assert toolkit.get_schemas("openai_chat_completions") == [
+        {"type": "function", "function": {"name": "add", "description": "Add two integers.", "parameters": parameters}}
+    ]
+    assert toolkit.get_schemas("anthropic_messages") == [
+        {"name": "add", "description": "Add two integers.", "input_schema": parameters}
+    ]
+    assert json.loads(toolkit.get_schemas_json("anthropic_messages")) == toolkit.get_schemas("anthropic_messages")
+
+
+class _EchoTool(LlmTool):
+    """Custom tool recording the calls it receives."""
+
+    def __init__(self):
+        self.name = "echo"
+        self.description = "Echo the text."
+        self.calls = []
+
+    def parameters_schema(self) -> dict:
+        return {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+
+    def invoke(self, arguments, format_output, cancellation):
+        self.calls.append((arguments, cancellation))
+        return format_output(arguments["text"].upper())
+
+
+def test_custom_tool():
+    logger.info("===== Test::custom LlmTool in the toolkit =====")
+    toolkit = LlmToolkit()
+    echo = _EchoTool()
+    toolkit.tools[echo.name] = echo
+
+    assert toolkit.get_schemas() == [
+        {"type": "function", "name": "echo", "description": "Echo the text.", "parameters": echo.parameters_schema()}
+    ]
+
+    cancellation = LlmToolCancellation()
+    context = _make_context(("call_1", "echo", {"text": "hi"}))
+    toolkit.execute_tools(context, cancellation=cancellation)
+
+    assert echo.calls == [({"text": "hi"}, cancellation)]
+    assert _get_outputs(context)["call_1"].output == [LlmInputTextContent(text="HI")]
+
+    # Without a cancellation argument, the tool still receives a (fresh) scope
+    toolkit.execute_tools(_make_context(("call_2", "echo", {"text": "a"})))
+    assert isinstance(echo.calls[-1][1], LlmToolCancellation)
+    assert echo.calls[-1][1] is not cancellation
+
+
+def test_cancellation_callbacks():
+    logger.info("===== Test::LlmToolCancellation callbacks =====")
+    cancellation = LlmToolCancellation()
+    calls = []
+
+    # Only inside the with block
+    with cancellation.on_cancel(lambda: calls.append("left")):
+        pass
+    assert not cancellation.cancelled
+    cancellation.raise_if_cancelled()
+
+    with cancellation.on_cancel(lambda: calls.append("first")):
+        with cancellation.on_cancel(lambda: calls.append("second")):
+            cancellation.cancel()
+            cancellation.cancel()  # idempotent
+    assert calls == ["first", "second"]
+    assert cancellation.cancelled
+    with pytest.raises(LlmToolCancelledError):
+        cancellation.raise_if_cancelled()
+
+    # Not registered once cancelled, and cancel() does nothing more
+    with cancellation.on_cancel(lambda: calls.append("late")):
+        cancellation.cancel()
+    assert calls == ["first", "second"]
+
+
+def test_cancellation_failing_callback():
+    logger.info("===== Test::LlmToolCancellation failing callback =====")
+    cancellation = LlmToolCancellation()
+    calls = []
+
+    def fail():
+        raise RuntimeError("callback failed")
+
+    with cancellation.on_cancel(fail), cancellation.on_cancel(lambda: calls.append("ran")):
+        cancellation.cancel()
+    assert calls == ["ran"]
+
+
+def test_cancellation_from_another_thread():
+    logger.info("===== Test::LlmToolCancellation.cancel() from another thread =====")
+    cancellation = LlmToolCancellation()
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def cancel_when_started():
+        started.wait(5.0)
+        cancellation.cancel()
+
+    thread = threading.Thread(target=cancel_when_started)
+    thread.start()
+    with cancellation.on_cancel(stopped.set):
+        started.set()
+        assert stopped.wait(5.0)
+    thread.join(5.0)
+    assert cancellation.cancelled
+
+
+def test_execute_tools_already_cancelled():
+    logger.info("===== Test::execute_tools() with a cancelled scope runs no tool =====")
+    toolkit = LlmToolkit()
+    echo = _EchoTool()
+    toolkit.tools[echo.name] = echo
+    cancellation = LlmToolCancellation()
+    cancellation.cancel()
+    context = _make_context(("call_1", "echo", {"text": "a"}), ("call_2", "does_not_exist", {}))
+
+    toolkit.execute_tools(context, cancellation=cancellation)
+
+    assert echo.calls == []
+    assert context.get_pending_function_calls() == []
+    outputs = _get_outputs(context)
+    assert set(outputs) == {"call_1", "call_2"}
+    for output in outputs.values():
+        assert "cancelled" in output.output[0].text
+
+
+def test_execute_tools_cancelled_during_call():
+    logger.info("===== Test::execute_tools() cancelled by a call: the next ones don't run =====")
+    toolkit = LlmToolkit()
+    cancellation = LlmToolCancellation()
+    ran = []
+
+    # Each tool cancels the scope: only the first call in context order runs
+    def make_tool(name):
+        def fn() -> str:
+            """Cancel the turn, then finish."""
+            ran.append(name)
+            cancellation.cancel()
+            return name
+
+        fn.__name__ = name
+        return fn
+
+    toolkit.tool(make_tool("first"))
+    toolkit.tool(make_tool("second"))
+    context = _make_context(("call_first", "first", {}), ("call_second", "second", {}))
+    toolkit.execute_tools(context, cancellation=cancellation)
+
+    assert ran == ["first"]
+    outputs = _get_outputs(context)
+    assert set(outputs) == {"call_first", "call_second"}
+    assert outputs["call_first"].output == [LlmInputTextContent(text="first")]  # function tools run to completion
+    assert "cancelled" in outputs["call_second"].output[0].text
+
+
+def test_execute_tools_runs_in_context_order():
+    logger.info("===== Test::execute_tools() runs calls and writes outputs in context order =====")
+    toolkit = LlmToolkit()
+    ran = []
+
+    def make_tool(name):
+        def fn() -> str:
+            """Record the call."""
+            ran.append(name)
+            return name
+
+        fn.__name__ = name
+        return fn
+
+    for name in ("a", "b", "c"):
+        toolkit.tool(make_tool(name))
+
+    context = _make_context(("call_a", "a", {}), ("call_b", "b", {}), ("call_c", "c", {}))
+    toolkit.execute_tools(context)
+
+    assert ran == ["a", "b", "c"]
+    output_ids = [item.call_id for item in context.get_items() if isinstance(item, LlmFunctionCallOutput)]
+    assert output_ids == ["call_a", "call_b", "call_c"]
 
 
 def test_llm_toolkit():
     test_exceptions_importable_from_llm_package()
+    test_tool_registers_function_tool()
+    test_get_schemas_three_formats()
+    test_custom_tool()
+    test_cancellation_callbacks()
+    test_cancellation_failing_callback()
+    test_cancellation_from_another_thread()
+    test_execute_tools_already_cancelled()
+    test_execute_tools_cancelled_during_call()
+    test_execute_tools_runs_in_context_order()
     test_unknown_tool_gets_error_output()
     test_unknown_tool_does_not_block_known_tools()
     test_unknown_tool_uses_custom_error_formatter()

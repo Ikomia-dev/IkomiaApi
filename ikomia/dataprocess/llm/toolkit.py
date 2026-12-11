@@ -17,12 +17,9 @@ The module `dataprocess.llm.toolkit` provides :py:class:`LlmToolkit`, the set of
 """
 
 import dataclasses
-import inspect
 import json
 import logging
-import re
-from types import UnionType
-from typing import Any, Callable, Literal, Union, get_args, get_origin
+from typing import Any, Callable, Literal
 
 from ikomia.dataprocess.io.llm import (
     LlmContextIO,
@@ -32,14 +29,19 @@ from ikomia.dataprocess.io.llm import (
     to_llm_content,
 )
 from ikomia.dataprocess.io.llm.formatting import LlmContent, LlmFormatter
-from ikomia.dataprocess.llm.exceptions import LlmUnknownToolError
+from ikomia.dataprocess.llm.exceptions import LlmToolCancelledError, LlmUnknownToolError
+from ikomia.dataprocess.llm.tools import LlmFunctionTool, LlmTool, LlmToolCancellation
 
 logger = logging.getLogger(__name__)
 
 
 class LlmToolkit:
     """
-    Set of functions a LLM can use as tools.
+    Set of tools a LLM can use.
+
+    Tools are :py:class:`~ikomia.dataprocess.llm.LlmTool` objects, kept in :py:attr:`tools` by name. Python
+    functions are registered with :py:meth:`tool`; the function of a function tool is reachable as
+    ``toolkit.tools[name].fn``.
 
     Tool return values are turned into LLM content parts with
     :py:func:`~ikomia.dataprocess.io.llm.to_llm_content`, using this toolkit's format options (formatter overrides
@@ -52,241 +54,52 @@ class LlmToolkit:
             format_options (LlmFormatOptions | None): options used to format tool outputs, with formatter overrides
                 for this toolkit in ``format_options.formatters``. Defaults to ``LlmFormatOptions()``.
         """
-        self.functions: dict[str, Callable] = {}
+        self.tools: dict[str, LlmTool] = {}
         self.format_options = format_options if format_options is not None else LlmFormatOptions()
 
     @staticmethod
-    def _annotation_to_schema(annotation: Any) -> dict:
-        """
-        Convert a Python type annotation to a JSON schema.
-        Only supports compositions of core Python types.
-
-        Args:
-            annotation (Any): The type annotation to convert.
-
-        Returns:
-            dict: The JSON schema.
-        """
-        TYPE_MAP = {
-            str: "string",
-            int: "integer",
-            float: "number",
-            bool: "boolean",
-            list: "array",
-            tuple: "array",
-            set: "array",
-            dict: "object",
-        }
-
-        if annotation is inspect._empty or annotation is Any:
-            return {}
-
-        if annotation is type(None):
-            return {"type": "null"}
-
-        origin = get_origin(annotation)
-
-        if origin in (list, tuple, set):
-            args = get_args(annotation)
-            schema = {"type": "array"}
-
-            # Define item type if provided
-            if args:
-                schema["items"] = LlmToolkit._annotation_to_schema(args[0])
-
-            return schema
-
-        if origin is dict:
-            args = get_args(annotation)
-            schema = {"type": "object"}
-
-            # Define key type if provided
-            if len(args) == 2:
-                schema["additionalProperties"] = LlmToolkit._annotation_to_schema(
-                    args[1]
-                )
-
-            return schema
-
-        if origin in (Union, UnionType):
-            return {
-                "anyOf": [
-                    LlmToolkit._annotation_to_schema(arg) or {}
-                    for arg in get_args(annotation)
-                ]
-            }
-
-        json_type = TYPE_MAP.get(annotation)
-        return {"type": json_type} if json_type else {}
-
-    @staticmethod
-    def _get_function_name_and_description(fn: Callable) -> tuple[str, str]:
-        """
-        Retrieve a function name and its top-level docstring description.
-
-        Args:
-            fn (Callable): The function to inspect.
-
-        Returns:
-            tuple[str, str]: The function name and description.
-        """
-        doc = inspect.getdoc(fn) or ""
-        description_lines = []
-        section_headers = {
-            "Args:",
-            "Arguments:",
-            "Parameters:",
-            "Returns:",
-            "Raises:",
-            "Yields:",
-            "Examples:",
-        }
-
-        for line in doc.splitlines():
-            stripped = line.strip()
-            if stripped in section_headers or stripped.startswith(":param "):
-                break
-            description_lines.append(stripped)
-
-        return fn.__name__, "\n".join(
-            line for line in description_lines if line
-        ).strip()
-
-    @staticmethod
-    def _get_parameters_schema(fn: Callable) -> tuple[dict[str, dict], list[str]]:
-        """
-        Retrieve parameter schemas and required fields from a function signature and docstring.
-
-        Args:
-            fn (Callable): The function to inspect.
-
-        Returns:
-            tuple[dict[str, dict], list[str]]: Schema properties and required parameter names.
-        """
-        doc = inspect.getdoc(fn) or ""
-        signature = inspect.signature(fn)
-
-        param_descriptions = {}
-        properties = {}
-        required = []
-
-        # Line-by-line parsing of the docstring
-        current_param = None
-        in_params_section = False
-
-        for line in doc.splitlines():
-            stripped = line.strip()
-
-            # Support reST-style docstring format ":param name: description"
-            # These are not in a specific section, so we parse them directly.
-            if stripped.startswith(":param "):
-                match = re.match(r":param\s+(\w+)\s*:\s*(.*)", stripped)
-                if match:
-                    current_param = match.group(1)
-                    param_descriptions[current_param] = match.group(2).strip()
-                continue
-
-            # Start of Google-style parameters section
-            # Args:
-            #     name: description
-            if stripped in {"Args:", "Arguments:", "Parameters:"}:
-                in_params_section = True
-                current_param = None
-                continue
-
-            if not in_params_section:
-                continue
-
-            # Exit Google-style parameters section
-            if stripped in {"Returns:", "Raises:", "Yields:", "Examples:"}:
-                in_params_section = False
-                current_param = None
-                continue
-
-            # Match Google-style docstring format "name (type): description" or "name: description"
-            match = re.match(
-                r"\s*(\w+)(?:\s*\([^)]*\))?\s*:\s*(.*)", line
-            )  # match string like "name: description"
-            if match:
-                current_param = match.group(1)
-                param_descriptions[current_param] = match.group(2).strip()
-                continue
-
-            # Concatenate multi-line descriptions
-            if current_param and stripped:
-                param_descriptions[current_param] = (
-                    f"{param_descriptions[current_param]} {stripped}".strip()
-                )
-
-        # Convert function signature to JSON schema properties and required fields
-        for name, param in signature.parameters.items():
-            if param.kind not in (
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                inspect.Parameter.KEYWORD_ONLY,
-            ):
-                continue
-
-            schema = LlmToolkit._annotation_to_schema(param.annotation)
-            if name in param_descriptions:
-                schema["description"] = param_descriptions[name]
-            if param.default is not inspect._empty:
-                schema["default"] = param.default
-            else:
-                required.append(name)
-
-            properties[name] = schema
-
-        return properties, required
-
-    @staticmethod
     def _get_tool_schema(
-        fn: Callable,
-        format: Literal[
+        tool: LlmTool,
+        format: Literal[  # pylint: disable=redefined-builtin
             "responses",
             "openai_chat_completions",
             "anthropic_messages",
         ],
     ) -> dict:
         """
-        Convert a registered function to a tool schema for the target LLM API.
+        Convert a registered tool to a tool schema for the target LLM API.
 
         Args:
-            fn (Callable): The function to inspect.
+            tool (LlmTool): The tool to describe.
             format (Literal["responses", "openai_chat_completions", "anthropic_messages"]):
                 The target API format.
 
         Returns:
             dict: The formatted tool schema.
         """
-        fn_name, description = LlmToolkit._get_function_name_and_description(fn)
-        properties, required = LlmToolkit._get_parameters_schema(fn)
-        parameters = {
-            "type": "object",
-            "properties": properties,
-            "required": required,
-        }
+        parameters = tool.parameters_schema()
 
         match format:
             case "responses":
                 return {
                     "type": "function",
-                    "name": fn_name,
-                    "description": description,
+                    "name": tool.name,
+                    "description": tool.description,
                     "parameters": parameters,
                 }
             case "openai_chat_completions":
                 return {
                     "type": "function",
                     "function": {
-                        "name": fn_name,
-                        "description": description,
+                        "name": tool.name,
+                        "description": tool.description,
                         "parameters": parameters,
                     },
                 }
             case "anthropic_messages":
                 return {
-                    "name": fn_name,
-                    "description": description,
+                    "name": tool.name,
+                    "description": tool.description,
                     "input_schema": parameters,
                 }
 
@@ -342,21 +155,26 @@ class LlmToolkit:
 
     def tool(self, fn: Callable):
         """
-        Decorator to register a function as a tool.
+        Decorator to register a function as a tool (an :py:class:`~ikomia.dataprocess.llm.LlmFunctionTool`
+        named after the function). A tool already registered under that name is replaced.
+
+        Returns:
+            Callable: the function, unchanged.
         """
-        self.functions[fn.__name__] = fn
+        function_tool = LlmFunctionTool(fn)
+        self.tools[function_tool.name] = function_tool
         return fn
 
     def get_schemas(
         self,
-        format: Literal[
+        format: Literal[  # pylint: disable=redefined-builtin
             "responses",
             "openai_chat_completions",
             "anthropic_messages",
         ] = "responses",
     ) -> list[dict]:
         """
-        Get the tool schemas for the registered functions.
+        Get the tool schemas for the registered tools.
 
         Args:
             format (Literal["responses", "openai_chat_completions", "anthropic_messages"]):
@@ -365,18 +183,18 @@ class LlmToolkit:
         Returns:
             list[dict]: The tool schemas.
         """
-        return [self._get_tool_schema(fn, format) for fn in self.functions.values()]
+        return [self._get_tool_schema(tool, format) for tool in self.tools.values()]
 
     def get_schemas_json(
         self,
-        format: Literal[
+        format: Literal[  # pylint: disable=redefined-builtin
             "responses",
             "openai_chat_completions",
             "anthropic_messages",
         ] = "responses",
     ) -> str:
         """
-        Get the tool schemas for the registered functions as a JSON string.
+        Get the tool schemas for the registered tools as a JSON string.
 
         Args:
             format (Literal["responses", "openai_chat_completions", "anthropic_messages"]):
@@ -386,7 +204,7 @@ class LlmToolkit:
             str: The tool schemas as a JSON string.
         """
         return json.dumps(
-            [self._get_tool_schema(fn, format) for fn in self.functions.values()],
+            self.get_schemas(format),
             ensure_ascii=False,
             indent=2,
         )
@@ -396,6 +214,7 @@ class LlmToolkit:
         context: LlmContextIO,
         format_output: Callable[[Any], list[LlmContent]] | None = None,
         format_error: Callable[[Exception], list[LlmContent]] | None = None,
+        cancellation: LlmToolCancellation | None = None,
     ) -> LlmContextIO:
         """
         Execute the tools for the pending function calls.
@@ -404,36 +223,46 @@ class LlmToolkit:
         request. If a call targets an unknown tool, its output is the formatted
         :py:class:`LlmUnknownToolError` (listing the available tools) so that the LLM can recover.
 
+        Calls run one after the other. Once ``cancellation`` is cancelled, the remaining calls don't run: their output
+        is the formatted :py:class:`LlmToolCancelledError`. A running tool that can be interrupted (e.g. a workflow) is
+        stopped; a function tool runs to completion.
+
         Args:
             context (LlmContextIO): The context to execute the tools in.
             format_output (Callable[[Any], list[LlmContent]] | None):
                 Custom formatter for tool output (optional). Replaces :py:meth:`format_output` entirely.
             format_error (Callable[[Exception], list[LlmContent]] | None):
                 Custom formatter in case of tool error (optional).
+            cancellation (LlmToolCancellation | None): cancellation scope of this execution (optional). Pass one to
+                be able to cancel it from another thread; it applies to this call only, so a toolkit shared by several
+                agent loops is never stopped as a whole.
 
         Returns:
             LlmContextIO: The context with the executed tools.
         """
         output_formatter = format_output or self.format_output
         error_formatter = format_error or self._default_format_error
+        if cancellation is None:
+            cancellation = LlmToolCancellation()
 
         pending_function_calls = context.get_pending_function_calls()
         for function_call in pending_function_calls:
             try:
-                function = self.functions.get(function_call.name)
-                if function is None:
-                    raise LlmUnknownToolError(
-                        function_call.name, sorted(self.functions)
-                    )
+                if cancellation.cancelled:
+                    raise LlmToolCancelledError("Tool call cancelled before it ran: the turn was stopped by the user.")
 
-                output = function(**json.loads(function_call.arguments))
+                tool = self.tools.get(function_call.name)
+                if tool is None:
+                    raise LlmUnknownToolError(function_call.name, sorted(self.tools))
+
+                output = tool.invoke(json.loads(function_call.arguments), output_formatter, cancellation)
                 context.add_item(
                     LlmFunctionCallOutput(
                         call_id=function_call.call_id,
-                        output=output_formatter(output),
+                        output=output,
                     )
                 )
-            except Exception as error:
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 context.add_item(
                     LlmFunctionCallOutput(
                         call_id=function_call.call_id,

@@ -44,6 +44,16 @@ class LlmUnknownToolError(LlmError, LookupError):
         super().__init__(f"Unknown tool '{name}'. Available tools: {available_str}.")
 
 
+class LlmToolCancelledError(LlmError):
+    """
+    Raised (and reported to the LLM) when a tool call is cancelled through
+    :py:class:`~ikomia.dataprocess.llm.LlmToolCancellation`: its run was interrupted, or it did not start.
+    """
+
+    def __init__(self, message: str = "Tool call cancelled: the run was stopped by the user."):
+        super().__init__(message)
+
+
 class LlmAgentLoopError(LlmError, RuntimeError):
     """
     Base class for errors that end an agent turn.
@@ -71,6 +81,7 @@ class LlmEmptyResponseError(LlmAgentLoopError):
 __all__ = [
     "LlmError",
     "LlmUnknownToolError",
+    "LlmToolCancelledError",
     "LlmAgentLoopError",
     "LlmAgentLoopLimitError",
     "LlmEmptyResponseError",

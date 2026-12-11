@@ -18,7 +18,7 @@ import copy
 import json
 from typing import Any, Iterable, Type
 
-from ikomia.core import CWorkflowTaskIO
+from ikomia.core import CWorkflowTaskIO  # pylint: disable=E0611
 from ikomia.dataprocess.io import LLM_CONTEXT
 from ikomia.dataprocess.io.llm.base import LlmBaseItem
 from ikomia.dataprocess.io.llm.items import (
@@ -64,6 +64,7 @@ class LlmContextIO(CWorkflowTaskIO):
             context (LlmContextIO): The context to reset to.
         """
         if context is not None:
+            # pylint: disable=protected-access
             self._raw_items = copy.deepcopy(context._raw_items)
             self._response_start_index = context._response_start_index
         else:
@@ -152,7 +153,8 @@ class LlmContextIO(CWorkflowTaskIO):
         Get items from the context.
 
         Args:
-            custom_item_classes (Iterable[Type[LlmBaseItem]] | None): Additional item classes to attempt resolution against.
+            custom_item_classes (Iterable[Type[LlmBaseItem]] | None): Additional item classes to attempt
+                resolution against.
             include_unknown_items (bool): If False, unresolved base items are excluded.
 
         Returns:
@@ -174,11 +176,12 @@ class LlmContextIO(CWorkflowTaskIO):
         Get response items from the context.
 
         Args:
-            custom_item_classes (Iterable[Type[LlmBaseItem]] | None): Additional item classes to attempt resolution against.
+            custom_item_classes (Iterable[Type[LlmBaseItem]] | None): Additional item classes to attempt
+                resolution against.
             include_unknown_items (bool): If False, unresolved base items are excluded.
         """
         return self._build_items(
-            self._raw_items[self._response_start_index :],
+            self._raw_items[self._response_start_index:],
             custom_item_classes=custom_item_classes,
             include_unknown_items=include_unknown_items,
         )
@@ -188,7 +191,7 @@ class LlmContextIO(CWorkflowTaskIO):
         Get all function calls that have not yet an associated function call output.
 
         Returns:
-            list[LlmFunctionCall]: The list of pending function calls.
+            list[LlmFunctionCall]: The list of pending function calls, in context order.
         """
         resolved_call_ids = set[str]()
         pending_function_calls: list[LlmFunctionCall] = []
@@ -202,6 +205,7 @@ class LlmContextIO(CWorkflowTaskIO):
                     if call_id not in resolved_call_ids:
                         pending_function_calls.append(item)
 
+        pending_function_calls.reverse()
         return pending_function_calls
 
     def to_json(self, options: list = None) -> str:

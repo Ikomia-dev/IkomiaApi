@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-The package `dataprocess.llm` runs LLM workflows: the tools a model can call (:py:class:`LlmToolkit`), the agent
-loop (:py:class:`LlmAgentLoop`) and their exceptions. LLM data and formatting live in
-:py:mod:`ikomia.dataprocess.io.llm`.
+The package `dataprocess.llm` runs LLM workflows: the tools a model can call (:py:class:`LlmToolkit`,
+:py:class:`LlmTool`), the agent loop (:py:class:`LlmAgentLoop`) and their exceptions. LLM data and formatting
+live in :py:mod:`ikomia.dataprocess.io.llm`.
 """
 
 from ikomia.dataprocess.llm.agentloop import LlmAgentLoop
@@ -23,16 +23,22 @@ from ikomia.dataprocess.llm.exceptions import (
     LlmAgentLoopLimitError,
     LlmEmptyResponseError,
     LlmError,
+    LlmToolCancelledError,
     LlmUnknownToolError,
 )
 from ikomia.dataprocess.llm.toolkit import LlmToolkit
+from ikomia.dataprocess.llm.tools import LlmFunctionTool, LlmTool, LlmToolCancellation
 
 __all__ = [
-    "LlmToolkit",
     "LlmAgentLoop",
-    "LlmError",
-    "LlmUnknownToolError",
     "LlmAgentLoopError",
     "LlmAgentLoopLimitError",
     "LlmEmptyResponseError",
+    "LlmError",
+    "LlmFunctionTool",
+    "LlmTool",
+    "LlmToolCancellation",
+    "LlmToolCancelledError",
+    "LlmToolkit",
+    "LlmUnknownToolError",
 ]
