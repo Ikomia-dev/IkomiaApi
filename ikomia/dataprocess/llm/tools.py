@@ -23,9 +23,9 @@ import logging
 import re
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from types import NoneType, UnionType
+from types import MappingProxyType, NoneType, UnionType
 from typing import Any, Callable, Union, get_args, get_origin
 
 from ikomia.dataprocess.io.llm.formatting import LlmContent
@@ -133,10 +133,14 @@ class LlmTool(ABC):
 
     :ivar name: tool name sent to the model
     :ivar description: what the tool does, sent to the model (it chooses tools from their description)
+    :ivar format_options: overrides of :py:class:`~ikomia.dataprocess.io.llm.LlmFormatOptions` fields for this tool's
+        output (e.g. ``{"overlay": True}``), applied by the toolkit over its own options when it formats the output.
+        Not used when :py:meth:`~ikomia.dataprocess.llm.LlmToolkit.execute_tools` is given a custom ``format_output``.
     """
 
     name: str
     description: str
+    format_options: Mapping[str, Any] = MappingProxyType({})
 
     @abstractmethod
     def parameters_schema(self) -> dict:

@@ -19,6 +19,7 @@ The module `dataprocess.llm.toolkit` provides :py:class:`LlmToolkit`, the set of
 import dataclasses
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any, Callable, Literal
 
 from ikomia.dataprocess.io.llm import (
@@ -31,6 +32,8 @@ from ikomia.dataprocess.io.llm import (
 from ikomia.dataprocess.io.llm.formatting import LlmContent, LlmFormatter
 from ikomia.dataprocess.llm.exceptions import LlmToolCancelledError, LlmUnknownToolError
 from ikomia.dataprocess.llm.tools import LlmFunctionTool, LlmTool, LlmToolCancellation
+from ikomia.dataprocess.llm.workflowtool import LlmInputPolicy, LlmWorkflowTool
+from ikomia.dataprocess.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ class LlmToolkit:
 
     Tools are :py:class:`~ikomia.dataprocess.llm.LlmTool` objects, kept in :py:attr:`tools` by name. Python
     functions are registered with :py:meth:`tool`; the function of a function tool is reachable as
-    ``toolkit.tools[name].fn``.
+    ``toolkit.tools[name].fn``. Ikomia workflows are registered with :py:meth:`add_workflow`.
 
     Tool return values are turned into LLM content parts with
     :py:func:`~ikomia.dataprocess.io.llm.to_llm_content`, using this toolkit's format options (formatter overrides
@@ -165,6 +168,101 @@ class LlmToolkit:
         self.tools[function_tool.name] = function_tool
         return fn
 
+    def add_workflow(  # pylint: disable=too-many-arguments
+        self,
+        wf: Workflow,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        inputs: Mapping[int, Mapping[str, Any]] | None = None,
+        params: Mapping[str, Mapping[str, Any] | bool] | None = None,
+        format_options: Mapping[str, Any] | None = None,
+        input_policy: LlmInputPolicy | None = None,
+        replace: bool = False,
+    ) -> LlmWorkflowTool:
+        """
+        Register an Ikomia workflow as a tool (an :py:class:`~ikomia.dataprocess.llm.LlmWorkflowTool`), with no
+        wrapper function.
+
+        - **Arguments**: one per root input slot of the workflow, i.e. per root output connected to a task, named
+          after its data type (``image``, or ``image_0``, ``image_1``... with several image inputs). Images are given
+          as http(s) URLs, or local paths inside ``input_policy.allowed_dirs``. Then the workflow's exposed
+          parameters: type inferred from the current value (boolean, number or string), current value as default,
+          description given when the parameter was exposed. Inputs are required, parameters are optional.
+        - **Result**: the workflow's exposed outputs, formatted with this toolkit's format options. Their
+          descriptions are appended to the tool description (``Returns: ...``).
+
+        The schema is built now: after changing the workflow, register it again with ``replace=True``. Calls of every
+        tool wrapping the same workflow are serialized, and each call restores the parameters and inputs it changed.
+        Video inputs are not supported.
+
+        Example::
+
+            toolkit.add_workflow(
+                wf,
+                name="count_people",
+                description="Count people in an image",
+                params={"conf_thres": {"minimum": 0, "maximum": 1}, "model_name": False},
+                format_options={"overlay": True},
+            )
+
+        Args:
+            wf (Workflow): the workflow. It must expose at least one output.
+            name (str | None): tool name, 1 to 64 letters, digits, ``_`` or ``-``. Default: the workflow name, with
+                other characters replaced by ``_``.
+            description (str | None): what the tool does (the model chooses tools from their description). Default:
+                the workflow description; a generic one, with a ``UserWarning``, if both are empty.
+            inputs (Mapping[int, Mapping[str, Any]] | None): overrides per input index, with keys ``name``,
+                ``description``, ``required`` (``False`` keeps the input the workflow had before the call),
+                ``converter`` (``fn(wf, index, value, policy)``, see
+                :py:func:`~ikomia.dataprocess.llm.register_input_converter`) and ``schema`` (JSON Schema of the
+                argument).
+            params (Mapping[str, Mapping[str, Any] | bool] | None): per exposed parameter, ``False`` to hide it from
+                the model (it keeps its current value), or a JSON Schema fragment merged over the inferred one, e.g.
+                ``{"type": "integer", "minimum": 1}``. Never expose parameters holding secrets, environment variable
+                names or endpoint URLs to the model.
+            format_options (Mapping[str, Any] | None): overrides of
+                :py:class:`~ikomia.dataprocess.io.llm.LlmFormatOptions` fields for this tool's output, applied over
+                the toolkit's options at call time, e.g. ``{"overlay": True, "max_objects": 20}``. With ``overlay``
+                and no image among the outputs, the input image is added so that results are drawn on it.
+            input_policy (LlmInputPolicy | None): where file inputs may come from. Default: ``LlmInputPolicy()``,
+                public http(s) URLs only.
+            replace (bool): replace a tool already registered under that name (default: False).
+
+        Returns:
+            LlmWorkflowTool: the registered tool.
+
+        Raises:
+            ValueError: invalid or already used name (without ``replace``), unknown parameter or input index,
+                unsupported input (video, data type without converter), argument name clash, no exposed output, invalid
+                format option, allowed folder not found.
+        """
+        tool = LlmWorkflowTool(
+            wf,
+            name=name,
+            description=description,
+            inputs=inputs,
+            params=params,
+            format_options=format_options,
+            input_policy=input_policy,
+            base_format_options=lambda: self.format_options,
+        )
+        if tool.name in self.tools and not replace:
+            raise ValueError(f"A tool named '{tool.name}' is already registered: pass replace=True to replace it.")
+
+        self.tools[tool.name] = tool
+        return tool
+
+    def _get_output_formatter(self, tool: LlmTool) -> Callable[[Any], list[LlmContent]]:
+        """
+        Formatter of a tool's output: :py:meth:`format_output`, with the tool's format option overrides if any.
+        """
+        if not tool.format_options:
+            return self.format_output
+
+        options = dataclasses.replace(self.format_options, **tool.format_options)
+        return lambda output: to_llm_content(output, options)
+
     def get_schemas(
         self,
         format: Literal[  # pylint: disable=redefined-builtin
@@ -230,7 +328,8 @@ class LlmToolkit:
         Args:
             context (LlmContextIO): The context to execute the tools in.
             format_output (Callable[[Any], list[LlmContent]] | None):
-                Custom formatter for tool output (optional). Replaces :py:meth:`format_output` entirely.
+                Custom formatter for tool output (optional). Replaces :py:meth:`format_output` entirely, tools'
+                ``format_options`` included.
             format_error (Callable[[Exception], list[LlmContent]] | None):
                 Custom formatter in case of tool error (optional).
             cancellation (LlmToolCancellation | None): cancellation scope of this execution (optional). Pass one to
@@ -240,7 +339,6 @@ class LlmToolkit:
         Returns:
             LlmContextIO: The context with the executed tools.
         """
-        output_formatter = format_output or self.format_output
         error_formatter = format_error or self._default_format_error
         if cancellation is None:
             cancellation = LlmToolCancellation()
@@ -255,6 +353,7 @@ class LlmToolkit:
                 if tool is None:
                     raise LlmUnknownToolError(function_call.name, sorted(self.tools))
 
+                output_formatter = format_output or self._get_output_formatter(tool)
                 output = tool.invoke(json.loads(function_call.arguments), output_formatter, cancellation)
                 context.add_item(
                     LlmFunctionCallOutput(

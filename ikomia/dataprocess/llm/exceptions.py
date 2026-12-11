@@ -54,6 +54,14 @@ class LlmToolCancelledError(LlmError):
         super().__init__(message)
 
 
+class LlmToolArgumentError(LlmError, ValueError):
+    """
+    Raised (and reported to the LLM) when the arguments of a tool call are invalid: unknown or missing argument, or an
+    input value the tool can't use (file not found, refused path or URL, unreadable image...). The message is written
+    for the model, so that it can retry with other values.
+    """
+
+
 class LlmAgentLoopError(LlmError, RuntimeError):
     """
     Base class for errors that end an agent turn.
@@ -82,6 +90,7 @@ __all__ = [
     "LlmError",
     "LlmUnknownToolError",
     "LlmToolCancelledError",
+    "LlmToolArgumentError",
     "LlmAgentLoopError",
     "LlmAgentLoopLimitError",
     "LlmEmptyResponseError",

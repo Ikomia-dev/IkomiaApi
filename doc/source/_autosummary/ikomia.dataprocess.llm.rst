@@ -9,9 +9,8 @@ LLM execution
         from ikomia.dataprocess import llm
 
 
-    The classes and exceptions are defined in the sub-modules ``toolkit``, ``tools``, ``agentloop`` and
-    ``exceptions``, and
-    documented here, where they are re-exported. LLM data and formatting are in :mod:`ikomia.dataprocess.io.llm`.
+    The classes, functions and exceptions are defined in the sub-modules ``toolkit``, ``tools``, ``workflowtool``,
+    ``agentloop`` and ``exceptions``, and documented here, where they are re-exported. LLM data and formatting are in :mod:`ikomia.dataprocess.io.llm`.
 
     .. rubric:: Classes
     .. autosummary::
@@ -22,6 +21,15 @@ LLM execution
         LlmTool
         LlmFunctionTool
         LlmToolCancellation
+        LlmWorkflowTool
+        LlmInputPolicy
+
+
+    .. rubric:: Functions
+    .. autosummary::
+
+        open_input_file
+        register_input_converter
 
 
     .. rubric:: Exceptions
@@ -30,17 +38,22 @@ LLM execution
         LlmError
         LlmUnknownToolError
         LlmToolCancelledError
+        LlmToolArgumentError
         LlmAgentLoopError
         LlmAgentLoopLimitError
         LlmEmptyResponseError
 
     .. rubric:: Details
 
+    .. autofunction:: open_input_file
+    .. autofunction:: register_input_converter
     .. autoexception:: LlmError
         :show-inheritance:
     .. autoexception:: LlmUnknownToolError
         :show-inheritance:
     .. autoexception:: LlmToolCancelledError
+        :show-inheritance:
+    .. autoexception:: LlmToolArgumentError
         :show-inheritance:
     .. autoexception:: LlmAgentLoopError
         :show-inheritance:

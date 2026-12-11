@@ -13,8 +13,8 @@
 # limitations under the License.
 """
 The package `dataprocess.llm` runs LLM workflows: the tools a model can call (:py:class:`LlmToolkit`,
-:py:class:`LlmTool`), the agent loop (:py:class:`LlmAgentLoop`) and their exceptions. LLM data and formatting
-live in :py:mod:`ikomia.dataprocess.io.llm`.
+:py:class:`LlmTool`, :py:class:`LlmWorkflowTool`), the agent loop (:py:class:`LlmAgentLoop`) and their exceptions.
+LLM data and formatting live in :py:mod:`ikomia.dataprocess.io.llm`.
 """
 
 from ikomia.dataprocess.llm.agentloop import LlmAgentLoop
@@ -23,11 +23,18 @@ from ikomia.dataprocess.llm.exceptions import (
     LlmAgentLoopLimitError,
     LlmEmptyResponseError,
     LlmError,
+    LlmToolArgumentError,
     LlmToolCancelledError,
     LlmUnknownToolError,
 )
 from ikomia.dataprocess.llm.toolkit import LlmToolkit
 from ikomia.dataprocess.llm.tools import LlmFunctionTool, LlmTool, LlmToolCancellation
+from ikomia.dataprocess.llm.workflowtool import (
+    LlmInputPolicy,
+    LlmWorkflowTool,
+    open_input_file,
+    register_input_converter,
+)
 
 __all__ = [
     "LlmAgentLoop",
@@ -36,9 +43,14 @@ __all__ = [
     "LlmEmptyResponseError",
     "LlmError",
     "LlmFunctionTool",
+    "LlmInputPolicy",
     "LlmTool",
+    "LlmToolArgumentError",
     "LlmToolCancellation",
     "LlmToolCancelledError",
     "LlmToolkit",
     "LlmUnknownToolError",
+    "LlmWorkflowTool",
+    "open_input_file",
+    "register_input_converter",
 ]
