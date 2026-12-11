@@ -18,7 +18,7 @@ Ikomia workflows can run Large Language Models (LLMs) and Vision Language Models
 |---|---|---|
 | {py:class}`~ikomia.dataprocess.io.llm.LlmContextIO` | the conversation: messages, tool calls and their results, as a workflow input and output | [Conversation context](llm_context) |
 | LLM algorithm | a workflow task that sends the context to a model and appends its answer | [Writing an LLM algorithm](llm_algorithm) |
-| {py:class}`~ikomia.dataprocess.llm.LlmToolkit` | Python functions the model can call, with their JSON schemas | [Giving tools to an LLM](llm_tools) |
+| {py:class}`~ikomia.dataprocess.llm.LlmToolkit` | Python functions and Ikomia workflows the model can call, with their JSON schemas | [Giving tools to an LLM](llm_tools) |
 | {py:class}`~ikomia.dataprocess.llm.LlmAgentLoop` | runs the workflow, executes the tools the model asks for, and runs it again until the model answers | [Running an agent](llm_agents) |
 | {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` | turns workflow outputs (images, detections, OCR…) into content the model reads well | [Sending workflow outputs to an LLM](llm_content) |
 
@@ -94,10 +94,12 @@ print(answer.content[0].text)
 
 `my_llm_algorithm` stands for the LLM algorithm you use: any task with an `LlmContextIO` input and output that follows the contract described in [Writing an LLM algorithm](llm_algorithm). The model also needs the tool schemas, `toolkit.get_schemas_json()`; how they reach it depends on the algorithm, usually through one of its parameters.
 
+A workflow can also become a tool without a wrapper function: `toolkit.add_workflow(wf, description=...)` builds the tool arguments from the workflow inputs and exposed parameters, and returns its exposed outputs (see [Workflows as tools](llm_tools.md#workflows-as-tools)).
+
 ## Where to go next
 
 - [Conversation context](llm_context): messages, images, saving a conversation, streaming the answer.
-- [Giving tools to an LLM](llm_tools): how functions become tools, and how their results are sent back.
+- [Giving tools to an LLM](llm_tools): how functions and workflows become tools, and how their results are sent back.
 - [Running an agent](llm_agents): turns, multi-turn conversations, limits and cancellation.
 - [Sending workflow outputs to an LLM](llm_content): the text and image formats, and how to customize them.
 - [Writing an LLM algorithm](llm_algorithm): the contract an LLM task follows to work with the agent loop.

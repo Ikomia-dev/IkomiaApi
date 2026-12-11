@@ -87,7 +87,7 @@ class LlmInputPolicy:
     address (e.g. internal services, cloud metadata endpoints).
 
     Attributes:
-        allowed_dirs (tuple[str | os.PathLike, ...]): folders local paths may point into (symlinks and ``..``
+        allowed_dirs (tuple): folders (strings or path-like objects) local paths may point into (symlinks and ``..``
             resolved). Local paths are refused when empty (default).
         allow_urls (bool): accept http(s) URLs (default: True). Other schemes are always refused.
         allow_private_urls (bool): accept URLs whose host resolves to a loopback, private, link-local, reserved or

@@ -107,7 +107,15 @@ A tool that raises is not a loop error: the model receives the error message as 
 
 - the running workflow is asked to stop, and no new LLM call is made;
 - an answer that was complete is kept;
-- a run that was interrupted, or tool calls that were not executed, are dropped, so the context stays valid for the next turn.
+- a run that was interrupted is dropped, and so is an answer asking for tools that have not started yet, so the context stays valid for the next turn.
+
+If the stop comes while tools run:
+
+- a running workflow tool (see [Workflows as tools](llm_tools.md#workflows-as-tools)) is stopped, and the tool calls of the turn that have not started don't run;
+- each of these calls gets a "cancelled" result, and the context is kept: on the next turn, the model knows which tools did not run;
+- a function tool can't be interrupted: a running one finishes, and the next calls are cancelled.
+
+The stop only applies to this agent: a toolkit shared by several agents keeps running the other agents' tools.
 
 How fast the model stops depends on the LLM algorithm: it stops at once if the algorithm closes its connection when stopped, otherwise at the end of the current generation.
 

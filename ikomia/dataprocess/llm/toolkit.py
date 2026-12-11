@@ -42,7 +42,7 @@ class LlmToolkit:
     """
     Set of tools a LLM can use.
 
-    Tools are :py:class:`~ikomia.dataprocess.llm.LlmTool` objects, kept in :py:attr:`tools` by name. Python
+    Tools are :py:class:`~ikomia.dataprocess.llm.LlmTool` objects, kept in ``tools`` by name. Python
     functions are registered with :py:meth:`tool`; the function of a function tool is reachable as
     ``toolkit.tools[name].fn``. Ikomia workflows are registered with :py:meth:`add_workflow`.
 
