@@ -64,8 +64,11 @@ The LLM algorithm must send these schemas to the model, usually through one of i
 exposed parameters become the tool arguments, and its exposed outputs become the result.
 
 ```python
+from ikomia.dataprocess.llm import LlmToolkit
 from ikomia.dataprocess.workflow import Workflow
 from ikomia.utils import ik
+
+toolkit = LlmToolkit()
 
 wf = Workflow("count_people")
 detector = wf.add_task(ik.infer_yolo_v8(), auto_connect=True)
@@ -176,7 +179,9 @@ Each workflow tool follows an {py:class}`~ikomia.dataprocess.llm.LlmInputPolicy`
 | `max_redirects` | `5` | redirects followed, each one checked like the first URL |
 
 ```python
-from ikomia.dataprocess.llm import LlmInputPolicy
+from ikomia.dataprocess.llm import LlmToolkit, LlmInputPolicy
+
+toolkit = LlmToolkit()
 
 # Images from a folder, or from public URLs
 toolkit.add_workflow(wf, input_policy=LlmInputPolicy(allowed_dirs=("./images",)))
@@ -198,7 +203,10 @@ value and sets it with `wf.set_input(io, index, True)`. It must never call `add_
 
 ```python
 from ikomia.dataprocess import CImageIO
-from ikomia.dataprocess.llm import LlmToolArgumentError, open_input_file
+from ikomia.dataprocess.llm import LlmToolkit, LlmToolArgumentError, open_input_file
+
+
+toolkit = LlmToolkit()
 
 
 def thermal_image(wf, index, value, policy):
@@ -231,6 +239,7 @@ For full control (several workflows, custom pre- or post-processing, results com
 runs the workflow and returns its outputs: the toolkit formats them for the model.
 
 ```python
+from ikomia.dataprocess.llm import LlmToolkit
 from ikomia.dataprocess.io.llm import with_overlay
 from ikomia.dataprocess.workflow import Workflow
 from ikomia.utils import ik
