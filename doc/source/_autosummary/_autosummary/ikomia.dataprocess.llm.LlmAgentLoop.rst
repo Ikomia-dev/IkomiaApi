@@ -1,14 +1,14 @@
 LlmAgentLoop
 ============
 
-.. currentmodule:: ikomia.utils.llm
+.. currentmodule:: ikomia.dataprocess.llm
 
 .. autoclass:: LlmAgentLoop
 
     .. rubric:: Import
     .. code-block:: python
 
-        from ikomia.utils.llm import LlmAgentLoop
+        from ikomia.dataprocess.llm import LlmAgentLoop
 
 
     .. rubric:: Methods

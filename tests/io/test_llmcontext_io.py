@@ -188,15 +188,17 @@ def test_llm_context_io():
         ctx = LlmContextIO()
         ctx.add_item(LlmFunctionCall(call_id="call_1", name="fn_a", arguments="{}"))
         ctx.add_item(LlmFunctionCall(call_id="call_2", name="fn_b", arguments="{}"))
+        ctx.add_item(LlmFunctionCall(call_id="call_3", name="fn_c", arguments="{}"))
         # Resolve call_1
         ctx.add_item(LlmFunctionCallOutput(call_id="call_1", output=[LlmInputTextContent(text="result_a")]))
 
+        # Pending calls are returned in context order
         pending = ctx.get_pending_function_calls()
-        assert len(pending) == 1
-        assert pending[0].call_id == "call_2"
+        assert [call.call_id for call in pending] == ["call_2", "call_3"]
 
-        # Resolve call_2 as well
+        # Resolve call_2 and call_3 as well
         ctx.add_item(LlmFunctionCallOutput(call_id="call_2", output=[LlmInputTextContent(text="result_b")]))
+        ctx.add_item(LlmFunctionCallOutput(call_id="call_3", output=[LlmInputTextContent(text="result_c")]))
         assert ctx.get_pending_function_calls() == []
 
         logger.info("✓ get_pending_function_calls test passed")

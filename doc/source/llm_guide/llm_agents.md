@@ -1,6 +1,6 @@
 # Running an agent
 
-An agent is a model that can call tools until it has what it needs to answer. {py:class}`~ikomia.utils.llm.LlmAgentLoop` runs this loop around a workflow:
+An agent is a model that can call tools until it has what it needs to answer. {py:class}`~ikomia.dataprocess.llm.LlmAgentLoop` runs this loop around a workflow:
 
 1. run the workflow: the LLM algorithm reads the context and adds the model's answer;
 2. if the answer holds tool calls, execute them with the toolkit and add their results to the context;
@@ -39,7 +39,7 @@ By default the loop reads the context from workflow input 0 and the updated cont
 ## Running a turn
 
 ```python
-from ikomia.utils.llm import LlmAgentLoop
+from ikomia.dataprocess.llm import LlmAgentLoop
 
 context = wf.get_input(0)
 context.add_message("system", "You are a vision assistant.")
@@ -83,14 +83,14 @@ Errors are raised while iterating over the turn, or by `get_final_context()`:
 
 | Exception | When |
 |---|---|
-| {py:class}`~ikomia.utils.llmexceptions.LlmAgentLoopLimitError` | `max_iterations` LLM calls were made and the model still calls tools |
-| {py:class}`~ikomia.utils.llmexceptions.LlmEmptyResponseError` | a run added nothing to the context: running again would send the same request. Check the LLM algorithm (endpoint, connections, `start_response()`) |
+| {py:class}`~ikomia.dataprocess.llm.LlmAgentLoopLimitError` | `max_iterations` LLM calls were made and the model still calls tools |
+| {py:class}`~ikomia.dataprocess.llm.LlmEmptyResponseError` | a run added nothing to the context: running again would send the same request. Check the LLM algorithm (endpoint, connections, `start_response()`) |
 | any exception of the workflow | raised by the LLM algorithm or another task |
 
-Both loop errors derive from {py:class}`~ikomia.utils.llmexceptions.LlmAgentLoopError` and carry the conversation at the time of the error in their `context` attribute.
+Both loop errors derive from {py:class}`~ikomia.dataprocess.llm.LlmAgentLoopError` and carry the conversation at the time of the error in their `context` attribute.
 
 ```python
-from ikomia.utils.llmexceptions import LlmAgentLoopError
+from ikomia.dataprocess.llm import LlmAgentLoopError
 
 try:
     final = agent.get_final_context()
@@ -107,7 +107,15 @@ A tool that raises is not a loop error: the model receives the error message as 
 
 - the running workflow is asked to stop, and no new LLM call is made;
 - an answer that was complete is kept;
-- a run that was interrupted, or tool calls that were not executed, are dropped, so the context stays valid for the next turn.
+- a run that was interrupted is dropped, and so is an answer asking for tools that have not started yet, so the context stays valid for the next turn.
+
+If the stop comes while tools run:
+
+- a running workflow tool (see [Workflows as tools](llm_tools.md#workflows-as-tools)) is stopped, and the tool calls of the turn that have not started don't run;
+- each of these calls gets a "cancelled" result, and the context is kept: on the next turn, the model knows which tools did not run;
+- a function tool can't be interrupted: a running one finishes, and the next calls are cancelled.
+
+The stop only applies to this agent: a toolkit shared by several agents keeps running the other agents' tools.
 
 How fast the model stops depends on the LLM algorithm: it stops at once if the algorithm closes its connection when stopped, otherwise at the end of the current generation.
 

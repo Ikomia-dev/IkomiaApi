@@ -2,7 +2,7 @@
 
 Workflow outputs (images, detections, masks, OCR results…) can't be sent to an LLM as they are. {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` turns any of them into content parts a chat API accepts: short text that a model reads well, and images sized and compressed for vision models.
 
-{py:class}`~ikomia.utils.llm.LlmToolkit` uses it for the return values of tools, so a tool can simply return a workflow output.
+{py:class}`~ikomia.dataprocess.llm.LlmToolkit` uses it for the return values of tools, so a tool can simply return a workflow output.
 
 ```python
 from ikomia.dataprocess.io.llm import to_llm_content
@@ -178,12 +178,12 @@ def format_my_count(io, options):
 
 ### For one toolkit
 
-{py:meth}`LlmToolkit.formatter <ikomia.utils.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only: it adds the formatter to the toolkit's `format_options.formatters` (see [For some calls](#for-some-calls)). The global formatters and other toolkits are not affected, and formatters registered globally later (e.g. by a HUB algorithm loaded afterwards) are still used by the toolkit.
+{py:meth}`LlmToolkit.formatter <ikomia.dataprocess.llm.LlmToolkit.formatter>` overrides a formatter for that toolkit only: it adds the formatter to the toolkit's `format_options.formatters` (see [For some calls](#for-some-calls)). The global formatters and other toolkits are not affected, and formatters registered globally later (e.g. by a HUB algorithm loaded afterwards) are still used by the toolkit.
 
 ```python
 from ikomia.dataprocess import CObjectDetectionIO
 from ikomia.dataprocess.io.llm import LlmFormatOptions, LlmInputTextContent
-from ikomia.utils.llm import LlmToolkit
+from ikomia.dataprocess.llm import LlmToolkit
 
 toolkit = LlmToolkit(format_options=LlmFormatOptions(max_objects=20))
 

@@ -65,6 +65,11 @@ class Workflow(CWorkflow):
     by using :py:class:`~ikomia.dataprocess.registry.IkomiaRegistry` to instanciate and connect task objects.
     Workflows can also be loaded from JSON file created with the interactive designer of Ikomia Studio.
     Derived from :py:class:`~ikomia.dataprocess.pydataprocess.CWorkflow`.
+
+    Attributes:
+        run_lock (threading.Lock): lock held by callers that must set parameters and inputs, run and read outputs as
+            one operation (LLM workflow tools). Direct calls to :py:meth:`run` or :py:meth:`run_on` don't take it.
+            It is a plain (non reentrant) lock: a caller holding it must not acquire it again from inside the run.
     """
 
     @enum.unique
@@ -98,6 +103,7 @@ class Workflow(CWorkflow):
         root_id = self.get_root_id()
         self.root_uuid = self.get_task(root_id).uuid
         self.task_to_id = {self.root_uuid: root_id}
+        self.run_lock = threading.Lock()
 
     def __repr__(self):
         return f'Workflow("{self.name}")'
@@ -264,15 +270,17 @@ class Workflow(CWorkflow):
         Actually, an exposed parameter is bound to a task parameter within a workflow.
         The aim is to be able to select meaningfull parameters with respect to the workflow objective.
 
+        Errors (e.g. unknown parameter name) are logged, not raised.
+
         Args:
-            params (dict): key-value pairs
+            params (dict): key-value pairs, parameter name -> value
         """
         try:
             params = conform_parameters(params)
             for name in params:
                 self.set_exposed_parameter(name, params[name])
         except RuntimeError as e:
-            available_params = self.get_exposed_parameters()
+            available_params = ", ".join(sorted(self.get_exposed_parameters()))
             logger.error(e)
             logger.error("Available parameters: %s", available_params)
 
@@ -411,12 +419,21 @@ class Workflow(CWorkflow):
         """
         return self.task_to_id[task.uuid]
 
-    def get_workflow_parameters(self):
+    def get_workflow_parameters(self) -> dict[str, dict[str, str]]:
         """
-        Get parameters exposed at workflow level.
+        Get parameters exposed at workflow level, with their current value and the description given when they were
+        exposed (see :py:meth:`save`).
 
         Returns:
-            dict: list of key-values
+            dict[str, dict[str, str]]: parameter name -> {"value": str, "description": str}. The value is the current
+            value of the task parameter the exposed parameter is bound to.
+
+        Example:
+
+        .. code-block:: python
+
+            wf.get_workflow_parameters()
+            # {"kernel_size": {"value": "5", "description": "Size of the box filter kernel"}}
         """
         return self.get_exposed_parameters()
 

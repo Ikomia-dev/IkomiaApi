@@ -1,14 +1,14 @@
 LlmToolkit
 ==========
 
-.. currentmodule:: ikomia.utils.llm
+.. currentmodule:: ikomia.dataprocess.llm
 
 .. autoclass:: LlmToolkit
 
     .. rubric:: Import
     .. code-block:: python
 
-        from ikomia.utils.llm import LlmToolkit
+        from ikomia.dataprocess.llm import LlmToolkit
 
 
     .. rubric:: Methods
@@ -17,6 +17,7 @@ LlmToolkit
         ~LlmToolkit.format_output
         ~LlmToolkit.formatter
         ~LlmToolkit.tool
+        ~LlmToolkit.add_workflow
         ~LlmToolkit.get_schemas
         ~LlmToolkit.get_schemas_json
         ~LlmToolkit.execute_tools
@@ -25,6 +26,7 @@ LlmToolkit
     .. rubric:: Details
 
     .. automethod:: __init__
+    .. automethod:: add_workflow
     .. automethod:: execute_tools
     .. automethod:: format_output
     .. automethod:: formatter

@@ -287,7 +287,7 @@ display(pose.get_image_with_graphics())
 ![](../_static/img_fireman_pose.png)
 ## Custom I/O and LLMs
 
-Any output can be sent to an LLM, or returned by an {py:class}`~ikomia.utils.llm.LlmToolkit` tool, with {py:func}`~ikomia.dataprocess.io.llm.to_llm_content`:
+Any output can be sent to an LLM, or returned by an {py:class}`~ikomia.dataprocess.llm.LlmToolkit` tool, with {py:func}`~ikomia.dataprocess.io.llm.to_llm_content`:
 
 ```python
 from ikomia.dataprocess.io.llm import to_llm_content, with_overlay

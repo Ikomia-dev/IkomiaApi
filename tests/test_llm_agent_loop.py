@@ -26,8 +26,8 @@ from ikomia.dataprocess.io.llm import (
     LlmFunctionCall,
     LlmFunctionCallOutput,
 )
-from ikomia.utils.llm import LlmAgentLoop, LlmToolkit
-from ikomia.utils.llmexceptions import (
+from ikomia.dataprocess.llm import LlmAgentLoop, LlmToolkit
+from ikomia.dataprocess.llm.exceptions import (
     LlmAgentLoopError,
     LlmAgentLoopLimitError,
     LlmEmptyResponseError,

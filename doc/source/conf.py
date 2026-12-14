@@ -10,6 +10,8 @@
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 #
+import hashlib
+import importlib.util
 import os
 import sys
 sys.path.insert(0, os.path.abspath('../..'))
@@ -66,8 +68,23 @@ html_static_path = ['_static']
 
 html_logo = '_static/app.png'
 
+# Section labels are prefixed by the document name ("getting_started:Installation"), so that headings with the same
+# title in different documents don't clash
+autosectionlabel_prefix_document = True
+
+# MyST: anchors for headings up to level 3, so that Markdown links like page.md#section-title resolve
+myst_heading_anchors = 3
+
 # Auto-summary ON/OFF
 autosummary_generate = False
+
+# Optional dependencies imported by documented modules: replaced by mock modules when they are not installed, so that
+# the documentation builds without them (installed packages are left alone).
+autodoc_mock_imports = [
+    module
+    for module in ("torch", "torchvision", "PyQt6")
+    if importlib.util.find_spec(module) is None
+]
 
 # Style customization - Alabaster
 html_theme_options = {
@@ -80,3 +97,32 @@ html_theme_options = {
 
 pygments_style = "friendly"
 pygments_dark_style = "native"
+
+
+# -- Sidebar of incremental builds -------------------------------------------
+# Every page shows the whole toctree in its sidebar (furo), but an incremental build (make html, sphinx-autobuild)
+# only writes the pages whose source changed: after adding a page to a toctree, or renaming one, the other pages
+# would keep their old sidebar. When the toctree structure changed since the previous build, write every page
+# again (they are not read again, so this stays fast).
+
+def _toctree_fingerprint(env) -> str:
+    entries = []
+    for docname in sorted(env.toctree_includes):
+        toc = env.tocs.get(docname)
+        entries.append((docname, tuple(env.toctree_includes[docname]), str(toc) if toc is not None else ""))
+    included = sorted({doc for includes in env.toctree_includes.values() for doc in includes})
+    titles = [(doc, env.titles[doc].astext() if doc in env.titles else "") for doc in included]
+    return hashlib.sha256(repr((entries, titles)).encode()).hexdigest()
+
+
+def _write_all_if_toctree_changed(app, env):
+    fingerprint = _toctree_fingerprint(env)
+    previous = getattr(env, "ikomia_toctree_fingerprint", None)
+    env.ikomia_toctree_fingerprint = fingerprint
+    if fingerprint != previous:
+        return sorted(env.found_docs)
+    return []
+
+
+def setup(app):
+    app.connect("env-updated", _write_all_if_toctree_changed)

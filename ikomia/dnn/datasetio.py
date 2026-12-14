@@ -71,8 +71,8 @@ class IkDatasetIO(CDatasetIO):
             - category_names (dict(id, name)).
             - category_colors (list[tuple(r,g,b)]).
             - keypoint_names (list[str]).
-            - keypoint_connection_rules (list[tuple(str, str, (r,g,b))]): each tuple specifies a pair of connected
-            keypoints and the color to use for the line between them.
+            - keypoint_connection_rules (list[tuple(str, str, (r,g,b))]): each tuple specifies a pair of connected keypoints and the color to use for the line between them.
+
     """
 
     def __init__(self, dataset_format: str = "other"):

@@ -4,7 +4,9 @@ import os
 import shutil
 import argparse
 import tempfile
+import threading
 import warnings
+from unittest import mock
 import numpy as np
 from ikomia.utils import tests, ik
 from ikomia.core import IODataType
@@ -591,6 +593,116 @@ def test_save_exposed_unique_name_no_warning():
     assert params and outputs
 
 
+def test_exposed_parameters_description():
+    logger.warning("===== Test: CWorkflow::get_exposed_parameters() with descriptions =====")
+    wf = workflow.create("ExposedParams")
+    wf.add_task(name=ik.ocv_box_filter.name(), params={ik.ocv_box_filter.kSizeWidth: "7"}, auto_connect=True)
+    exposed = {
+        ik.ocv_box_filter.kSizeWidth: {"name": "width", "description": "Kernel width"},
+        ik.ocv_box_filter.kSizeHeight: {"name": "height"},
+    }
+    expected_width = {"value": "7", "description": "Kernel width"}
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "workflow.json")
+        wf.save(path, exposed_params={ik.ocv_box_filter.name(): exposed})
+        params = wf.get_exposed_parameters()
+        assert set(params) == {"width", "height"}
+        assert params["width"] == expected_width
+        assert params["height"]["description"] == ""
+        assert params["height"]["value"]
+        assert wf.get_workflow_parameters() == params
+
+        loaded = workflow.load(path)
+        assert loaded.get_exposed_parameters() == params
+
+
+def test_workflow_parameters():
+    logger.warning("===== Test: Workflow::get/set_workflow_parameters() =====")
+    wf = workflow.create("WorkflowParams")
+    wf.add_task(name=ik.ocv_box_filter.name(), params={ik.ocv_box_filter.kSizeWidth: "7"}, auto_connect=True)
+    exposed = {
+        ik.ocv_box_filter.kSizeWidth: {"name": "width", "description": "Kernel width"},
+        ik.ocv_box_filter.kSizeHeight: {"name": "height"},
+    }
+    wf._expose_parameters({ik.ocv_box_filter.name(): exposed})
+
+    params = wf.get_workflow_parameters()
+    assert params["width"] == {"value": "7", "description": "Kernel width"}
+    assert params["height"]["description"] == ""
+
+    wf.set_workflow_parameters({"width": 11})
+    assert wf.get_workflow_parameters()["width"] == {"value": "11", "description": "Kernel width"}
+
+    # Unknown name: logged with the list of parameter names, not raised
+    with mock.patch.object(workflow.logger, "error") as log_error:
+        wf.set_workflow_parameters({"unknown": "1"})
+    assert log_error.call_args_list[-1] == mock.call("Available parameters: %s", "height, width")
+
+
+def test_run_lock():
+    logger.warning("===== Test: Workflow::run_lock =====")
+    wf = workflow.create("RunLock")
+    assert isinstance(wf.run_lock, type(threading.Lock()))
+    assert workflow.create("Other").run_lock is not wf.run_lock
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "workflow.json")
+        wf.save(path)
+        loaded = workflow.load(path)
+        assert loaded.run_lock.acquire(blocking=False)
+        assert not loaded.run_lock.acquire(blocking=False)  # plain lock, not reentrant
+        loaded.run_lock.release()
+
+
+def test_get_config():
+    logger.warning("===== Test: CWorkflow::get_config() =====")
+    wf = workflow.create("Config")
+    config = wf.get_config()
+    assert isinstance(config, dict)
+    assert "WholeVideo" in config
+
+    wf.set_cfg_entry("WholeVideo", "1")
+    assert wf.get_config()["WholeVideo"] == "1"
+    wf.set_cfg_entry("WholeVideo", "0")
+    assert wf.get_config()["WholeVideo"] == "0"
+
+
+def test_root_input_slots():
+    logger.warning("===== Test: CWorkflow::get_root_input_slots() =====")
+    wf = workflow.create("RootSlots")
+    root = wf.root()
+    box_filter = wf.add_task(name=ik.ocv_box_filter.name())
+    canny = wf.add_task(name=ik.ocv_canny.name())
+    other = wf.add_task(name=ik.ocv_box_filter.name())
+    wf.connect_tasks(root, box_filter, [(0, 0)])
+    wf.connect_tasks(root, canny, [(0, 0)])
+    wf.connect_tasks(root, other, [(2, 0)])
+
+    expected = {
+        0: [box_filter.get_input_data_type(0)],
+        2: [other.get_input_data_type(0)],
+    }
+    assert expected[0] == [IODataType.IMAGE]
+    slots = wf.get_root_input_slots()
+    assert slots == expected
+    assert wf.get_root_target_types() == [expected[0][0], expected[2][0]]
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "workflow.json")
+        wf.save(path)
+        loaded = workflow.load(path)
+        assert loaded.get_input_count() == 0
+        assert loaded.get_root_input_slots() == expected
+
+    assert workflow.create("Empty").get_root_input_slots() == {}
+
+    # The IO analysis changes the current input type of the connected task, not its original type
+    wf.add_input(CImageIO(IODataType.IMAGE_BINARY, np.zeros((8, 8), dtype=np.uint8)))
+    assert box_filter.get_input_data_type(0) == IODataType.IMAGE_BINARY
+    assert wf.get_root_input_slots() == expected
+
+
 def test_add_task():
     logger.warning("===== Test: Workflow::add_task() =====")
 
@@ -862,6 +974,14 @@ if __name__ == "__main__":
     if 'all' in running_tests or 'save_exposed' in running_tests:
         test_save_exposed_task_keys()
         test_save_exposed_unique_name_no_warning()
+    if 'all' in running_tests or 'workflow_parameters' in running_tests:
+        test_exposed_parameters_description()
+        test_workflow_parameters()
+    if 'all' in running_tests or 'run_lock' in running_tests:
+        test_run_lock()
+    if 'all' in running_tests or 'root_input_slots' in running_tests:
+        test_get_config()
+        test_root_input_slots()
     if 'all' in running_tests or 'remove_task' in running_tests:
         test_remove_task()
     if 'all' in running_tests or 'connect_tasks' in running_tests:

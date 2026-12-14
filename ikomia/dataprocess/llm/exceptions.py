@@ -13,7 +13,8 @@
 # limitations under the License.
 
 """
-The module `utils.llmexceptions` defines the exceptions raised by LLM utilities (see :py:mod:`ikomia.utils.llm`).
+The module `dataprocess.llm.exceptions` defines the exceptions raised by the LLM execution code
+(see :py:mod:`ikomia.dataprocess.llm`).
 """
 
 from typing import TYPE_CHECKING
@@ -43,6 +44,24 @@ class LlmUnknownToolError(LlmError, LookupError):
         super().__init__(f"Unknown tool '{name}'. Available tools: {available_str}.")
 
 
+class LlmToolCancelledError(LlmError):
+    """
+    Raised (and reported to the LLM) when a tool call is cancelled through
+    :py:class:`~ikomia.dataprocess.llm.LlmToolCancellation`: its run was interrupted, or it did not start.
+    """
+
+    def __init__(self, message: str = "Tool call cancelled: the run was stopped by the user."):
+        super().__init__(message)
+
+
+class LlmToolArgumentError(LlmError, ValueError):
+    """
+    Raised (and reported to the LLM) when the arguments of a tool call are invalid: unknown or missing argument, or an
+    input value the tool can't use (file not found, refused path or URL, unreadable image...). The message is written
+    for the model, so that it can retry with other values.
+    """
+
+
 class LlmAgentLoopError(LlmError, RuntimeError):
     """
     Base class for errors that end an agent turn.
@@ -70,6 +89,8 @@ class LlmEmptyResponseError(LlmAgentLoopError):
 __all__ = [
     "LlmError",
     "LlmUnknownToolError",
+    "LlmToolCancelledError",
+    "LlmToolArgumentError",
     "LlmAgentLoopError",
     "LlmAgentLoopLimitError",
     "LlmEmptyResponseError",
