@@ -7,21 +7,43 @@ Version history of the Ikomia API.
 
 ___
 **New features**:
-- LLM-friendly formatting of workflow outputs: {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` turns images, detection, instance and semantic segmentation, keypoints, OCR, data dictionaries and arrays into compact text and image content parts (see [Sending workflow outputs to an LLM](../llm_guide/llm_content)).
+
+*LLM integration* (new documentation section [Using LLMs with workflows](../llm_guide/index): conversation context, tools, agent loop, output formatting and LLM algorithms):
+- LLM I/O types based on the OpenAI Responses API format: `LlmContextIO` (conversation context: messages, function calls and outputs, reasoning items) and `LlmStreamingResponseIO` (streamed events, with a simple `stream_text` method), in `ikomia.dataprocess.io.llm`.
+- New module `ikomia.dataprocess.llm`:
+  - `LlmToolkit`: builds tool schemas and runs tool calls. Tools are Python functions (`LlmFunctionTool`) or Ikomia workflows (`LlmWorkflowTool`, created with `LlmToolkit.add_workflow`): each root input of the workflow becomes an argument and its exposed outputs are sent back to the model. `LlmInputPolicy` controls where file inputs may come from. Unknown tools and invalid arguments are reported to the model as errors (`LlmUnknownToolError`, `LlmToolArgumentError`).
+  - `LlmAgentLoop`: runs the conversation between an LLM workflow and its tools. A turn is limited by `max_iterations` (20 by default, `LlmAgentLoopLimitError`), an empty model response raises `LlmEmptyResponseError`, and `stop()` cancels the turn, including a running workflow tool (`LlmToolCancellation`, `LlmToolCancelledError`).
+- LLM-friendly formatting of workflow outputs: {py:func}`~ikomia.dataprocess.io.llm.to_llm_content` turns images, detection, instance and semantic segmentation, keypoints, OCR, data dictionaries and arrays into compact text and image content parts (see [Sending workflow outputs to an LLM](../llm_guide/llm_content)). By default, images are JPEG, at most 1568 px on their longest side, with a size note when downscaled (binary and label images stay PNG); detection, segmentation, keypoint and OCR results are one line per object, and other I/Os are compact JSON.
+- `LlmFormatOptions`: image format, maximum image size, JPEG quality, number of listed objects, confidence decimals, instance outlines as polygons, JSON indentation. `LlmFormatOptions(image_format="png", image_max_side=None, json_indent=2)` gives full-resolution PNG images and indented JSON.
 - Formatter registry: `@llm_formatter(MyIO)` for custom I/O (HUB algorithms), `LlmFormatOptions(formatters={...})` to override formatters for some calls (overrides also apply to objects formatted in turn, e.g. the text after an overlay), and `LlmToolkit.formatter` to override a formatter for one toolkit.
-- `LlmFormatOptions`: image format, maximum image size, JPEG quality, number of listed objects, confidence decimals, instance outlines as polygons, JSON indentation.
 - Numbered overlays: `with_overlay(image, *results)` and `LlmFormatOptions(overlay=True)` draw results on their image with the same `#n` numbers as the text.
 - `LlmToolkit(format_options=...)` and `LlmToolkit.format_output`.
-- New documentation section [Using LLMs with workflows](../llm_guide/index): conversation context, tools, agent loop, output formatting and LLM algorithms.
+
+*Workflows and tasks*:
+- `Workflow.run_in_thread()`: context manager running the workflow in a separate thread (for instance to read streaming outputs while it runs). Exceptions raised in the thread are re-raised in the caller.
+- `CWorkflowTask.is_stopped()`: lets a Python task check, during `run()`, whether a stop was requested.
+- `CWorkflow.stop()` now stops the running task and skips the pending ones.
+- Python bindings for workflow inputs and configuration.
+- `AmbiguousTaskNameWarning`: emitted when a task name used to expose parameters or outputs (`Workflow.save`) matches several tasks. A `(name, index)` key selects a specific instance, and an unknown name or index now raises a clear `RuntimeError`.
+
+*Other*:
+- Python-only I/O data types and task types: C++ enums can be extended from Python, and custom I/O factories are registered in the registry.
 - `CGraphicsConversion.simplify_polygon` (Douglas-Peucker with a maximum number of points).
+- Type stubs generation for the C++ bindings (`doc/gen_stubs.py`).
 
 **Changes**:
-- Tool outputs of `LlmToolkit` are sent differently. Images are JPEG, at most 1568 px on their longest side, with a size note when downscaled (binary and label images stay PNG). Detection, segmentation, keypoint and OCR results are one line per object instead of JSON, and other I/Os are compact JSON. `LlmFormatOptions(image_format="png", image_max_side=None, json_indent=2)` restores full-resolution PNG images and indented JSON.
+- **Breaking**: `Workflow.get_time_metrics()` now keys task entries by task id (`int`) instead of task name, so that an algorithm used twice no longer overwrites the other one. Each entry has a new `"task_name"` field; `"total_time"` is unchanged.
+- Supported Python versions: 3.10 to 3.14 (Python 3.8 and 3.9 are no longer supported).
+- MLflow 3 (`mlflow >= 3.10, < 4.0`). Training runs are now stored in a SQLite database: runs saved with the former file storage are migrated once, automatically, when the monitoring server starts (legacy files are left untouched).
+- `LoginSession.is_authenticated()` caches its result for `auth_cache_ttl` seconds (60 by default). Use `is_authenticated(force=True)` or `clear_auth_cache()` to check again.
 - Minimum Pillow version is now 10.1.
-- Removed the private methods `LlmToolkit._default_format_output` and `LlmToolkit._image_to_content`: use `LlmToolkit.format_output`, `to_llm_content` or `ikomia.dataprocess.io.llm.formatting.image_to_content`.
 
 **Bug fixes**:
+- Reading a `TextStreamIO` (`read_next`, `read_full`) held the Python GIL while waiting: other Python threads were slowed down and `read_full()` could deadlock while a Python thread was feeding the stream.
+- A `CWorkflow.stop()` called while the workflow was idle cancelled its next run.
+- `CMeasure.get_available_measures()` crashed (segmentation fault) with Qt 6.12; it now returns the built-in measures (custom measures are only available in Ikomia Studio).
 - `CInstanceSegmentation.polygons` raised an error when read from Python.
+- Workflows saved without a string type failed to load.
 ___
 </details>
 
